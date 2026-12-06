@@ -261,6 +261,61 @@ public sealed class SideloadService
         await InstallAsync(app.IpaPath, device, prompts, progress, ct);
     }
 
+    // ---------------- kept in step with the iPhone app ----------------
+
+    /// <summary>
+    /// The iPhone app installed or refreshed something on its own. Adds or updates the record, stores the
+    /// unsigned .ipa when the phone sent one, so this PC can refresh the app too.
+    /// </summary>
+    public bool SyncFromPhone(PhoneApp p, string? ipaFile)
+    {
+        var app = Apps.FirstOrDefault(a => string.Equals(a.BundleId, p.BundleId, StringComparison.OrdinalIgnoreCase)
+                                           && string.Equals(a.DeviceUdid, p.Udid, StringComparison.OrdinalIgnoreCase));
+        if (app == null && ipaFile == null) throw new UserException($"The computer doesn't have {p.Name} yet; send its .ipa.");
+        bool added = app == null;
+        app ??= new InstalledApp { Mode = SigningMode.AppleId };
+        if (added) Apps.Add(app);
+
+        if (ipaFile != null)
+        {
+            var original = p.OriginalBundleId.Length > 0 ? p.OriginalBundleId : p.BundleId;
+            var stored = Path.Combine(AppPaths.Ipas, SafeFile(original) + ".ipa");
+            File.Copy(ipaFile, stored, true);
+            app.IpaPath = stored;
+            app.IconPath = IpaIcon.ExtractTo(stored, Path.Combine(AppPaths.Data, "icons", SafeFile(p.BundleId) + ".png")) ?? app.IconPath;
+        }
+        app.Name = p.Name.Length > 0 ? p.Name : app.Name;
+        app.Version = p.Version.Length > 0 ? p.Version : app.Version;
+        app.OriginalBundleId = p.OriginalBundleId.Length > 0 ? p.OriginalBundleId : app.OriginalBundleId;
+        app.BundleId = p.BundleId;
+        app.DeviceUdid = p.Udid;
+        if (p.DeviceName.Length > 0) app.DeviceName = p.DeviceName;
+        app.TeamId = p.TeamId ?? app.TeamId;
+        if (p.ExpiresUtc > app.ExpiresUtc || ipaFile != null)
+        {
+            app.InstalledUtc = p.InstalledUtc;
+            app.ExpiresUtc = p.ExpiresUtc;
+        }
+        AppStore.Save(Apps);
+        AppsChanged?.Invoke();
+        Log.Write(added ? $"{app.Name}: added from SideLoad on iPhone." : $"{app.Name}: updated from SideLoad on iPhone (valid until {app.ExpiresUtc.ToLocalTime():d.M.yyyy HH:mm}).");
+        return added;
+    }
+
+    /// <summary>The iPhone app uninstalled it: remove the record (and its .ipa), leave the device alone.</summary>
+    public bool Forget(string bundleId, string udid)
+    {
+        var app = Apps.FirstOrDefault(a => string.Equals(a.BundleId, bundleId, StringComparison.OrdinalIgnoreCase)
+                                           && string.Equals(a.DeviceUdid, udid, StringComparison.OrdinalIgnoreCase));
+        if (app == null) return false;
+        Apps.Remove(app);
+        AppStore.Save(Apps);
+        if (!Apps.Any(a => a.IpaPath == app.IpaPath)) try { File.Delete(app.IpaPath); } catch { }
+        AppsChanged?.Invoke();
+        Log.Write($"{app.Name}: removed on the iPhone.");
+        return true;
+    }
+
     public async Task RemoveAsync(InstalledApp app, IosDevice? device)
     {
         if (device != null && device.Udid == app.DeviceUdid)
@@ -397,3 +452,7 @@ public sealed class SideloadService
 
     private static string SafeFile(string s) => Regex.Replace(s, @"[^A-Za-z0-9._-]", "_");
 }
+
+/// <summary>An app as the iPhone app reports it (see CompanionServer /api/sync).</summary>
+public sealed record PhoneApp(string Udid, string DeviceName, string BundleId, string OriginalBundleId, string Name,
+                              string Version, string? TeamId, DateTime InstalledUtc, DateTime ExpiresUtc);

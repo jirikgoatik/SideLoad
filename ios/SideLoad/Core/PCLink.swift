@@ -97,6 +97,21 @@ actor PCLink {
         _ = try await call("POST", "install", ["udid": udid, "name": ipa.lastPathComponent], body: try Data(contentsOf: ipa))
     }
 
+    /// Reports an app installed or refreshed on this iPhone; `ipa` (the unsigned copy) when the PC doesn't have it yet.
+    func sync(_ app: InstalledApp, udid: String, deviceName: String, ipa: URL?) async throws {
+        let iso = ISO8601DateFormatter()
+        var q = ["udid": udid, "deviceName": deviceName, "bundleId": app.bundleId, "originalBundleId": app.originalBundleId,
+                 "name": app.name, "version": app.version, "installed": iso.string(from: app.installed),
+                 "expires": iso.string(from: app.expires)]
+        if let t = app.teamId { q["teamId"] = t }
+        _ = try await call("POST", "sync", q, body: try ipa.map { try Data(contentsOf: $0, options: .mappedIfSafe) })
+    }
+
+    /// The app was uninstalled here: the PC drops it from its list.
+    func forget(bundleId: String, udid: String) async throws {
+        _ = try await call("POST", "forget", ["bundleId": bundleId, "udid": udid])
+    }
+
     func certificate(teamId: String) async throws -> PCCertificate? {
         let data = try await call("GET", "certificate", ["teamId": teamId])
         return try? Self.decoder.decode(PCCertificate.self, from: data)

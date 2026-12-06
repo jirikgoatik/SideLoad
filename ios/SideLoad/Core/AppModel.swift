@@ -14,7 +14,7 @@ struct Activity: Equatable {
 final class AppModel: ObservableObject {
     @Published var settings = Settings.load()
     @Published private(set) var apps: [InstalledApp] = InstalledApp.loadAll()
-    @Published private(set) var pcApps: [PCApp] = []
+    @Published private(set) var isSyncing = false         // pulling/pushing apps with the PC
     @Published private(set) var pcName: String?          // nil = PC offline / not linked
     @Published private(set) var session: AppleSession?
     @Published var activity: Activity?
@@ -75,13 +75,90 @@ final class AppModel: ObservableObject {
         await pc.configure(info, token: Keychain.string("pc.token"))
     }
 
+    /// Finds the PC and, when it answers, brings both app lists in step:
+    /// PC apps (with their .ipa) are copied here so this iPhone can refresh them alone,
+    /// apps installed or refreshed here are reported to the PC, and removals go both ways.
     func refreshPCState() async {
         pcName = await pc.probe()
-        if pcName != nil, !udid.isEmpty, let list = try? await pc.apps(udid: udid) {
-            pcApps = list.filter { p in !apps.contains { $0.bundleId == p.bundleId } }
-        } else {
-            pcApps = []
+        guard pcName != nil, !udid.isEmpty, !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
+        do { try await syncWithPC() } catch { Log.write("Sync with computer: \(error.localizedDescription)") }
+    }
+
+    private func syncWithPC() async throws {
+        // removals made here while the PC was away
+        var pending = Self.pendingForget
+        for id in pending { if (try? await pc.forget(bundleId: id, udid: udid)) != nil { pending.removeAll { $0 == id } } }
+        Self.pendingForget = pending
+
+        let selfId = Bundle.main.bundleIdentifier ?? ""
+        let remote = try await pc.apps(udid: udid).filter { $0.bundleId != selfId && !pending.contains($0.bundleId) }
+        var changed = false
+
+        // 1) PC → iPhone: new apps, newer installs (fresh .ipa), later expiry
+        for p in remote {
+            let local = apps.first { $0.bundleId == p.bundleId }
+            let needsIPA = local == nil || !FileManager.default.fileExists(atPath: local!.ipaURL.path)
+                || (p.installed > local!.installed.addingTimeInterval(60) && p.version != local!.version)
+            var record = local ?? InstalledApp(name: p.name, version: p.version, originalBundleId: p.originalBundleId, bundleId: p.bundleId,
+                                               ipaFile: "\(Self.safe(p.originalBundleId)).ipa", iconFile: nil, teamId: settings.teamId,
+                                               installed: p.installed, expires: p.expires, viaPC: true)
+            if needsIPA {
+                let tmp = Paths.temp.appendingPathComponent("pc-\(UUID().uuidString).ipa")
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                do { try await pc.downloadIPA(bundleId: p.bundleId, udid: udid, to: tmp) }
+                catch { Log.write("Can't copy \(p.name) from the computer: \(error.localizedDescription)"); continue }
+                let dest = record.ipaURL
+                try? FileManager.default.removeItem(at: dest)
+                try FileManager.default.moveItem(at: tmp, to: dest)
+                if let read = try? IPA.read(dest) {
+                    let (info, icon) = read
+                    record.name = info.name
+                    record.version = info.version
+                    if let png = icon?.pngData() {
+                        let file = "\(Self.safe(p.bundleId)).png"
+                        try? png.write(to: Paths.icons.appendingPathComponent(file))
+                        record.iconFile = file
+                    }
+                }
+                Log.write("\(record.name): copied from the computer.")
+            }
+            if p.expires > record.expires { record.expires = p.expires; record.installed = p.installed }
+            record.viaPC = true
+            if record != local {
+                apps.removeAll { $0.bundleId == p.bundleId }
+                apps.append(record)
+                changed = true
+            }
         }
+
+        // 2) gone from the PC (uninstalled there): drop here too
+        let remoteIds = Set(remote.map(\.bundleId))
+        for a in apps where a.viaPC && !remoteIds.contains(a.bundleId) {
+            apps.removeAll { $0.bundleId == a.bundleId }
+            try? FileManager.default.removeItem(at: a.ipaURL)
+            Log.write("\(a.name): removed on the computer.")
+            changed = true
+        }
+
+        // 3) iPhone → PC: apps the PC doesn't know (with their .ipa), newer refreshes done here
+        for a in apps {
+            let p = remote.first { $0.bundleId == a.bundleId }
+            guard p == nil || a.expires > p!.expires.addingTimeInterval(60) else { continue }
+            let sendIPA = p == nil || p!.version != a.version
+            do {
+                try await pc.sync(a, udid: udid, deviceName: deviceName, ipa: sendIPA ? a.ipaURL : nil)
+                if let i = apps.firstIndex(where: { $0.bundleId == a.bundleId }), !apps[i].viaPC { apps[i].viaPC = true; changed = true }
+            } catch { Log.write("Can't send \(a.name) to the computer: \(error.localizedDescription)") }
+        }
+        if changed { InstalledApp.saveAll(apps) }
+    }
+
+    /// Uninstalls the PC hasn't heard about yet.
+    private static var pendingForget: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "pc.forget") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "pc.forget") }
     }
 
     // MARK: account
@@ -185,6 +262,9 @@ final class AppModel: ObservableObject {
             model.apps.removeAll { $0.id == app.id }
             InstalledApp.saveAll(model.apps)
             try? FileManager.default.removeItem(at: app.ipaURL)
+            if app.viaPC, (try? await model.pc.forget(bundleId: app.bundleId, udid: model.udid)) == nil {
+                Self.pendingForget = Array(Set(Self.pendingForget + [app.bundleId]))
+            }
         }
     }
 
@@ -223,7 +303,8 @@ final class AppModel: ObservableObject {
 
         progress(0.24, "Preparing App ID and profile…")
         let original = existing?.originalBundleId ?? info.bundleId
-        let bundleId = keepBundleId ?? (original.hasSuffix(".\(team)") ? original : "\(original).\(team)")
+        // a known app keeps its bundle ID (also one the PC chose, e.g. "keep original bundle ID")
+        let bundleId = keepBundleId ?? existing?.bundleId ?? (original.hasSuffix(".\(team)") ? original : "\(original).\(team)")
         let ids = try await api.listAppIDs(team: team)
         var appId = ids.first { $0.identifier.caseInsensitiveCompare(bundleId) == .orderedSame }
         if appId == nil {
@@ -260,11 +341,11 @@ final class AppModel: ObservableObject {
         let expires = min(profile.expires, certExpires)
         let record = InstalledApp(name: info.name, version: info.version, originalBundleId: original, bundleId: bundleId,
                                   ipaFile: stored.lastPathComponent, iconFile: iconFile ?? existing?.iconFile, teamId: team,
-                                  installed: Date(), expires: expires)
+                                  installed: Date(), expires: expires, viaPC: existing?.viaPC ?? false)
         apps.removeAll { $0.bundleId == bundleId }
         if keepBundleId == nil { apps.append(record) }
         InstalledApp.saveAll(apps)
-        pcApps.removeAll { $0.bundleId == bundleId }
+        if keepBundleId == nil { Task { await self.refreshPCState() } }   // tell the PC (new expiry / new app)
         Log.write("✔ \(info.name) installed, valid until \(expires.formatted(date: .abbreviated, time: .shortened)).")
     }
 
@@ -339,27 +420,6 @@ final class AppModel: ObservableObject {
             progress(0.1, "Sending .ipa to computer…")
             try await model.pc.install(ipa: url, udid: model.udid)
             await model.refreshPCState()
-        }
-    }
-
-    /// Takes over an app the PC installed, so this iPhone can refresh it alone from now on.
-    func adopt(_ p: PCApp) {
-        run("Taking over \(p.name)…") { model, progress in
-            progress(0.05, "Downloading .ipa from computer…")
-            let dest = Paths.ipas.appendingPathComponent("\(Self.safe(p.originalBundleId)).ipa")
-            try await model.pc.downloadIPA(bundleId: p.bundleId, udid: model.udid, to: dest)
-            let (info, icon) = try IPA.read(dest)
-            var iconFile: String?
-            if let icon, let png = icon.pngData() {
-                iconFile = "\(Self.safe(p.bundleId)).png"
-                try? png.write(to: Paths.icons.appendingPathComponent(iconFile!))
-            }
-            model.apps.removeAll { $0.bundleId == p.bundleId }
-            model.apps.append(InstalledApp(name: info.name, version: info.version, originalBundleId: p.originalBundleId,
-                                           bundleId: p.bundleId, ipaFile: dest.lastPathComponent, iconFile: iconFile,
-                                           teamId: model.settings.teamId, installed: p.installed, expires: p.expires, viaPC: true))
-            InstalledApp.saveAll(model.apps)
-            model.pcApps.removeAll { $0.bundleId == p.bundleId }
         }
     }
 

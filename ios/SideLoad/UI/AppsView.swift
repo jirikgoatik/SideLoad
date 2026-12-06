@@ -13,12 +13,15 @@ struct AppsView: View {
 
                 ForEach(model.apps.sorted { $0.expires < $1.expires }) { app in AppRow(app: app) }
 
-                if !model.pcApps.isEmpty {
-                    SectionLabel(text: "Installed from computer")
-                    ForEach(model.pcApps) { PCAppRow(app: $0) }
+                if model.isSyncing {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Syncing with \(model.pcName ?? "computer")…").font(.system(size: 13)).foregroundStyle(Palette.muted)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
 
-                if model.apps.isEmpty && model.pcApps.isEmpty {
+                if model.apps.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "square.stack").font(.system(size: 34)).foregroundStyle(Palette.faint)
                         Text("No apps yet").font(.system(size: 17, weight: .semibold))
@@ -77,7 +80,11 @@ struct AppRow: View {
                 AppIconView(image: app.iconURL.flatMap { UIImage(contentsOfFile: $0.path) }, name: app.name)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(app.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                    Text("\(app.version)  ·  \(app.bundleId)").font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                    HStack(spacing: 5) {
+                        if app.viaPC { Image(systemName: "desktopcomputer").font(.system(size: 10)) }
+                        Text("\(app.version)  ·  \(app.bundleId)").lineLimit(1)
+                    }
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted)
                     ExpiryView(expires: app.expires).padding(.top, 2)
                 }
                 Menu {
@@ -131,30 +138,5 @@ struct SelfRow: View {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let d = try? Data(contentsOf: url), let p = try? ProvisioningProfile(d) else { return nil }
         return p.expires
-    }
-}
-
-struct PCAppRow: View {
-    @EnvironmentObject var model: AppModel
-    let app: PCApp
-    var body: some View {
-        Card {
-            HStack(spacing: 14) {
-                AppIconView(image: nil, name: app.name)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(app.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                    Text("\(app.version)  ·  from computer").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    ExpiryView(expires: app.expires).padding(.top, 2)
-                }
-                Menu {
-                    Button { model.refreshViaPC(bundleId: app.bundleId, name: app.name) } label: {
-                        Label("Refresh via computer", systemImage: "desktopcomputer")
-                    }
-                    Button { model.adopt(app) } label: { Label("Move to iPhone", systemImage: "arrow.down.to.line") }
-                } label: { Text("REFRESH") } primaryAction: { model.refreshViaPC(bundleId: app.bundleId, name: app.name) }
-                .buttonStyle(PillButtonStyle())
-                .disabled(model.isBusy || model.pcName == nil)
-            }
-        }
     }
 }

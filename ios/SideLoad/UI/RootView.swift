@@ -39,7 +39,7 @@ struct RootView: View {
                 .tabItem { Label("Install", systemImage: "arrow.down.circle") }.tag(0)
             NavigationStack { AppsView().toolbar { accountButton } }
                 .tabItem { Label("My apps", systemImage: "square.stack") }.tag(1)
-                .badge(model.apps.count + model.pcApps.count)
+                .badge(model.apps.count)
             NavigationStack { SettingsView().toolbar { accountButton } }
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
         }

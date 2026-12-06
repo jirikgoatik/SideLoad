@@ -209,6 +209,8 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
     Task ICompanionHost.RunAsync(string title, Func<IProgress<(int percent, string status)>, CancellationToken, Task> work) =>
         Dispatcher.InvokeAsync(() => RunBusyAsync(title, work, quiet: true, rethrow: true)).Task.Unwrap();
 
+    Task<T> ICompanionHost.OnUiAsync<T>(Func<T> action) => Dispatcher.InvokeAsync(action).Task;
+
     private async Task PollDevicesAsync()
     {
         if (_pollingDevices) return;

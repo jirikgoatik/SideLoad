@@ -15,6 +15,8 @@ public interface ICompanionHost
     IUserPrompts Prompts { get; }
     Task<IosDevice?> FindDeviceAsync(string udid);
     Task RunAsync(string title, Func<IProgress<(int percent, string status)>, CancellationToken, Task> work);
+    /// <summary>Runs on the UI thread, where the app list lives.</summary>
+    Task<T> OnUiAsync<T>(Func<T> action);
 }
 
 /// <summary>
@@ -161,6 +163,38 @@ public sealed class CompanionServer
                         (p, c) => svc.InstallAsync(file, device, _host.Prompts, p, c));
                 }
                 finally { try { File.Delete(file); } catch { } }
+                await WriteJsonAsync(stream, 200, new { ok = true }, ct);
+                return;
+            }
+
+            // the iPhone installed or refreshed an app by itself: keep this PC's list (and .ipa) in step
+            case ("POST", "/api/sync"):
+            {
+                string? ipa = null;
+                if (req.Length > 0)
+                {
+                    ipa = Path.Combine(AppPaths.Temp, $"phone-{Guid.NewGuid():N}.ipa");
+                    await using (var fs = File.Create(ipa)) await CopyBodyAsync(req, fs, ct);
+                }
+                try
+                {
+                    DateTime D(string k) => DateTime.Parse(Q(k), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal);
+                    var entry = new PhoneApp(Q("udid"), Q("deviceName"), Q("bundleId"), Q("originalBundleId"), Q("name"), Q("version"),
+                                             Q("teamId") is { Length: > 0 } t ? t : null, D("installed"), D("expires"));
+                    if (entry.Udid.Length == 0 || entry.BundleId.Length == 0) throw new UserException("Missing app details.");
+                    await _host.OnUiAsync(() => svc.SyncFromPhone(entry, ipa));
+                }
+                finally { if (ipa != null) try { File.Delete(ipa); } catch { } }
+                await WriteJsonAsync(stream, 200, new { ok = true }, ct);
+                return;
+            }
+
+            // the iPhone uninstalled it: drop it from the list without touching the device
+            case ("POST", "/api/forget"):
+            {
+                var udid = Q("udid");
+                var bundleId = Q("bundleId");
+                await _host.OnUiAsync(() => svc.Forget(bundleId, udid));
                 await WriteJsonAsync(stream, 200, new { ok = true }, ct);
                 return;
             }
