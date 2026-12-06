@@ -24,9 +24,9 @@ final class Anisette {
             id = try await provision()
         }
         if let h = try await requestHeaders(id!) { return h }
-        Log.write("Anisette: identita neplatná, provedu nové zřízení.")
+        Log.write("Anisette: identity invalid, provisioning again.")
         id = try await provision()
-        guard let h = try await requestHeaders(id!) else { throw UserError("Anisette server nevrátil hlavičky ani po novém zřízení.") }
+        guard let h = try await requestHeaders(id!) else { throw UserError("Anisette server returned no headers even after re-provisioning.") }
         return h
     }
 
@@ -38,7 +38,7 @@ final class Anisette {
             serverClientInfo = json?["client_info"] as? String
             serverUserAgent = json?["user_agent"] as? String
         } catch {
-            throw UserError("Anisette server \(server) nejde kontaktovat: \(error.localizedDescription). Zkus jiný server v Nastavení.")
+            throw UserError("Can't reach anisette server \(server): \(error.localizedDescription). Try another server in Settings.")
         }
     }
 
@@ -70,7 +70,7 @@ final class Anisette {
     }
 
     private func provision() async throws -> AnisetteIdentity {
-        Log.write("Anisette: zřizuji novou identitu přes \(server)…")
+        Log.write("Anisette: provisioning a new identity via \(server)…")
         let identifier = Data.random(16)
 
         var lookup = URLRequest(url: URL(string: "https://gsa.apple.com/grandslam/GsService2/lookup")!)
@@ -79,7 +79,7 @@ final class Anisette {
         let bag = try Plist.dict(bagData)
         guard let urls = bag.dict("urls"),
               let startURL = urls.str("midStartProvisioning"),
-              let endURL = urls.str("midFinishProvisioning") else { throw UserError("Apple lookup nevrátil URL pro zřízení.") }
+              let endURL = urls.str("midFinishProvisioning") else { throw UserError("Apple lookup returned no provisioning URLs.") }
 
         let wsURL = URL(string: (server + "/v3/provisioning_session")
             .replacingOccurrences(of: "https://", with: "wss://")
@@ -98,27 +98,27 @@ final class Anisette {
             @unknown default: text = ""
             }
             guard let msg = try JSONSerialization.jsonObject(with: text.utf8Data) as? [String: Any] else {
-                throw UserError("Anisette server poslal neplatnou zprávu.")
+                throw UserError("Anisette server sent an invalid message.")
             }
             switch msg["result"] as? String {
             case "GiveIdentifier":
                 try await send(ws, ["identifier": identifier.base64EncodedString()])
             case "GiveStartProvisioningData":
                 let resp = try await postApplePlist(startURL, ["Header": PlistDict(), "Request": PlistDict()], identifier)
-                guard let spim = resp.dict("Response")?.str("spim") else { throw UserError("Apple nevrátil spim.") }
+                guard let spim = resp.dict("Response")?.str("spim") else { throw UserError("Apple returned no spim.") }
                 try await send(ws, ["spim": spim])
             case "GiveEndProvisioningData":
                 guard let cpim = msg["cpim"] as? String else { throw UserError("Anisette server neposlal cpim.") }
                 let resp = try await postApplePlist(endURL, ["Header": PlistDict(), "Request": ["cpim": cpim]], identifier)
                 guard let r = resp.dict("Response"), let ptm = r.str("ptm"), let tk = r.str("tk") else {
-                    throw UserError("Apple nevrátil ptm/tk.")
+                    throw UserError("Apple returned no ptm/tk.")
                 }
                 try await send(ws, ["ptm": ptm, "tk": tk])
             case "ProvisioningSuccess":
                 guard let pb = msg["adi_pb"] as? String else { throw UserError("Anisette server neposlal adi_pb.") }
                 adiPb = pb
             default:
-                throw UserError("Zřízení anisette selhalo: \(msg["result"] ?? text)")
+                throw UserError("Anisette provisioning failed: \(msg["result"] ?? text)")
             }
         }
 
@@ -126,7 +126,7 @@ final class Anisette {
         let id = AnisetteIdentity(identifier: identifier.base64EncodedString(), serverURL: server, clientInfo: clientInfo)
         settings.anisette = id
         onIdentity(id)
-        Log.write("Anisette: identita zřízena.")
+        Log.write("Anisette: identity provisioned.")
         return id
     }
 
@@ -143,7 +143,7 @@ final class Anisette {
         req.httpBody = try Plist.xml(body)
         let (data, resp) = try await HTTP.session.data(for: req)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw UserError("Apple zřizovací server vrátil \(http.statusCode).")
+            throw UserError("Apple provisioning server returned \(http.statusCode).")
         }
         return try Plist.dict(data)
     }
@@ -156,7 +156,7 @@ final class Anisette {
         req.httpBody = try JSONSerialization.data(withJSONObject: ["identifier": id.identifier, "adi_pb": adiPb])
         let (data, _) = try await HTTP.session.data(for: req)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw UserError("Anisette server vrátil neplatnou odpověď.")
+            throw UserError("Anisette server returned an invalid response.")
         }
         guard let md = json["X-Apple-I-MD"] as? String, let mdm = json["X-Apple-I-MD-M"] as? String else {
             Log.write("Anisette get_headers: \(json["result"] ?? "") \(json["message"] ?? "")")

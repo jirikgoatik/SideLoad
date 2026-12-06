@@ -87,7 +87,7 @@ struct SecondaryButtonStyle: ButtonStyle {
     }
 }
 
-/// App Store–style "ZÍSKAT"/"OBNOVIT" pill.
+/// App Store–style "GET"/"REFRESH" pill.
 struct PillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

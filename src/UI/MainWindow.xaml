@@ -45,7 +45,7 @@
                 <Grid x:Name="DeviceHost" DockPanel.Dock="Bottom" Height="48" ClipToBounds="True" VerticalAlignment="Bottom">
                 <!-- collapsed: just the phone and its status dot -->
                 <Border x:Name="DeviceRail" Height="48" CornerRadius="10" Background="{DynamicResource Card}" BorderBrush="{DynamicResource CardStroke}" BorderThickness="1"
-                        VerticalAlignment="Bottom" ToolTip="Zařízení">
+                        VerticalAlignment="Bottom" ToolTip="Device">
                     <Grid Width="24" Height="24">
                         <TextBlock Text="&#xE8EA;" Style="{StaticResource Icon}" FontSize="17" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
                         <Ellipse x:Name="DeviceRailDot" Width="8" Height="8" Fill="{DynamicResource Bad}" HorizontalAlignment="Right" VerticalAlignment="Top"
@@ -58,16 +58,16 @@
                         <DockPanel>
                             <Ellipse x:Name="DeviceDot" DockPanel.Dock="Right" Width="8" Height="8" Fill="{DynamicResource Bad}" VerticalAlignment="Center"/>
                             <TextBlock Text="&#xE8EA;" Style="{StaticResource Icon}" FontSize="14" Foreground="{DynamicResource Muted}"/>
-                            <TextBlock Text="Zařízení" Foreground="{DynamicResource Muted}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Device" Foreground="{DynamicResource Muted}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"/>
                         </DockPanel>
                         <ComboBox x:Name="DeviceCombo" Margin="0,10,0,0" DisplayMemberPath="Display" SelectionChanged="DeviceCombo_SelectionChanged"/>
-                        <TextBlock x:Name="DeviceHint" Style="{StaticResource Caption}" FontSize="11" LineHeight="15" Margin="2,8,0,0" Text="Připoj iPhone kabelem."/>
-                        <Button x:Name="DriverButton" Content="Nainstalovat ovladač iPhonu" Visibility="Collapsed" Margin="0,10,0,0" FontSize="12" Click="InstallDriver_Click"/>
+                        <TextBlock x:Name="DeviceHint" Style="{StaticResource Caption}" FontSize="11" LineHeight="15" Margin="2,8,0,0" Text="Connect the iPhone with a cable."/>
+                        <Button x:Name="DriverButton" Content="Install iPhone driver" Visibility="Collapsed" Margin="0,10,0,0" FontSize="12" Click="InstallDriver_Click"/>
                     </StackPanel>
                 </Border>
                 </Grid>
 
-                <Border x:Name="AccountChip" DockPanel.Dock="Bottom" Padding="11,8" Margin="0,0,0,8" CornerRadius="8" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="AccountChip_Click" ToolTip="Účet">
+                <Border x:Name="AccountChip" DockPanel.Dock="Bottom" Padding="11,8" Margin="0,0,0,8" CornerRadius="8" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="AccountChip_Click" ToolTip="Account">
                     <StackPanel Orientation="Horizontal">
                         <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource AccentSoft}">
                             <TextBlock x:Name="AccountInitial" Text="?" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -86,17 +86,17 @@
                     </Border>
                     <StackPanel>
                         <RadioButton x:Name="NavInstall" Style="{StaticResource Nav}" GroupName="nav" IsChecked="True" Checked="Nav_Checked" Tag="PageInstall">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Width="28" FontSize="15"/><TextBlock Text="Instalovat" VerticalAlignment="Center"/></StackPanel>
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Width="28" FontSize="15"/><TextBlock Text="Install" VerticalAlignment="Center"/></StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavApps" Style="{StaticResource Nav}" GroupName="nav" Checked="Nav_Checked" Tag="PageApps">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE71D;" Width="28" FontSize="15"/><TextBlock Text="Moje aplikace" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE71D;" Width="28" FontSize="15"/><TextBlock Text="My apps" VerticalAlignment="Center"/>
                                 <Border x:Name="AppsCountBadge" Background="{DynamicResource Card}" CornerRadius="9" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
                                     <TextBlock x:Name="AppsCount" FontSize="11" Foreground="{DynamicResource Muted}"/>
                                 </Border>
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" GroupName="nav" Checked="Nav_Checked" Tag="PageSettings">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE713;" Width="28" FontSize="15"/><TextBlock Text="Nastavení" VerticalAlignment="Center"/></StackPanel>
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE713;" Width="28" FontSize="15"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel>
                         </RadioButton>
                     </StackPanel>
                 </Grid>
@@ -118,8 +118,8 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <StackPanel>
-                            <TextBlock Style="{StaticResource Title}" Text="Instalovat"/>
-                            <TextBlock Style="{StaticResource Subtitle}" Text="SideLoad podepíše aplikaci tvým Apple ID nebo vlastním certifikátem a nainstaluje ji do iPhonu."/>
+                            <TextBlock Style="{StaticResource Title}" Text="Install"/>
+                            <TextBlock Style="{StaticResource Subtitle}" Text="SideLoad signs an app with your Apple ID or your own certificate and installs it on your iPhone."/>
                         </StackPanel>
 
                         <Grid x:Name="DropZone" Grid.Row="1" Margin="0,22,0,0" Cursor="Hand" MouseLeftButtonUp="DropZone_Click" Background="Transparent">
@@ -131,9 +131,9 @@
                                         <TextBlock.RenderTransform><TranslateTransform x:Name="DropGlyphY"/></TextBlock.RenderTransform>
                                     </TextBlock>
                                 </Border>
-                                <TextBlock Text="Přetáhni sem soubor .ipa" FontFamily="{StaticResource DisplayFont}" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,4"/>
-                                <TextBlock Text="nebo vyber soubor z počítače" Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Center"/>
-                                <Button Content="Vybrat soubor…" Style="{StaticResource Secondary}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="DropZone_ClickButton"/>
+                                <TextBlock Text="Drop an .ipa file here" FontFamily="{StaticResource DisplayFont}" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,18,0,4"/>
+                                <TextBlock Text="or choose a file from your computer" Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Center"/>
+                                <Button Content="Choose file…" Style="{StaticResource Secondary}" HorizontalAlignment="Center" Margin="0,18,0,0" Click="DropZone_ClickButton"/>
                             </StackPanel>
                             <StackPanel x:Name="DropSelected" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="380">
                                 <Grid Width="104" Height="104" HorizontalAlignment="Center">
@@ -158,10 +158,10 @@
                                     <Button x:Name="InstallButton" Click="InstallButton_Click" MinWidth="210" MinHeight="38" FontSize="14">
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="&#xE896;" Style="{StaticResource Icon}" FontSize="14" Margin="0,0,8,0"/>
-                                            <TextBlock x:Name="InstallButtonText" Text="Nainstalovat" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="InstallButtonText" Text="Install" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button Content="Jiný soubor" Style="{StaticResource Secondary}" MinHeight="38" Margin="10,0,0,0" Click="DropZone_ClickButton"/>
+                                    <Button Content="Another file" Style="{StaticResource Secondary}" MinHeight="38" Margin="10,0,0,0" Click="DropZone_ClickButton"/>
                                 </StackPanel>
                             </StackPanel>
                         </Grid>
@@ -169,15 +169,15 @@
                         <UniformGrid Grid.Row="2" Columns="3" Margin="0,14,0,0">
                             <StackPanel Orientation="Horizontal" Margin="4,0">
                                 <TextBlock Text="&#xE823;" Style="{StaticResource Icon}" FontSize="14" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
-                                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Text="Bezplatné Apple ID: platnost 7 dní"/>
+                                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Text="Free Apple ID: valid for 7 days"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="4,0">
                                 <TextBlock Text="&#xE8EA;" Style="{StaticResource Icon}" FontSize="14" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
-                                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Text="Až 3 aplikace na zařízení"/>
+                                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Text="Up to 3 apps per device"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="4,0">
                                 <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
-                                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Text="Obnova proběhne automaticky"/>
+                                <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Text="Refreshes automatically"/>
                             </StackPanel>
                         </UniformGrid>
                     </Grid>
@@ -192,19 +192,19 @@
                             <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" VerticalAlignment="Top" Click="RefreshAll_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Obnovit vše" VerticalAlignment="Center"/>
+                                    <TextBlock Text="Refresh all" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
                             <StackPanel>
-                                <TextBlock Style="{StaticResource Title}" Text="Moje aplikace"/>
-                                <TextBlock Style="{StaticResource Subtitle}" Text="Aplikace z bezplatného Apple ID platí 7 dní. Když je iPhone připojený, SideLoad je obnoví sám."/>
+                                <TextBlock Style="{StaticResource Title}" Text="My apps"/>
+                                <TextBlock Style="{StaticResource Subtitle}" Text="Apps signed with a free Apple ID last 7 days. While the iPhone is connected, SideLoad refreshes them on its own."/>
                             </StackPanel>
                         </DockPanel>
                         <StackPanel x:Name="AppsEmpty" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock Text="&#xE71D;" Style="{StaticResource Icon}" FontSize="44" Foreground="{DynamicResource Faint}" HorizontalAlignment="Center"/>
-                            <TextBlock Text="Zatím žádné aplikace" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,4"/>
-                            <TextBlock Text="Nainstalované aplikace se objeví tady." Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Center"/>
-                            <Button Content="Instalovat aplikaci" HorizontalAlignment="Center" Margin="0,16,0,0" Click="GoInstall_Click"/>
+                            <TextBlock Text="No apps yet" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,4"/>
+                            <TextBlock Text="Installed apps show up here." Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Center"/>
+                            <Button Content="Install an app" HorizontalAlignment="Center" Margin="0,16,0,0" Click="GoInstall_Click"/>
                         </StackPanel>
                         <ScrollViewer Grid.Row="1" Margin="0,20,0,0" VerticalScrollBarVisibility="Auto">
                             <ItemsControl x:Name="AppsList">
@@ -227,10 +227,10 @@
                                                     </Image>
                                                 </Grid>
                                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Button Style="{StaticResource IconButton}" Click="RefreshApp_Click" Tag="{Binding}" ToolTip="Obnovit (znovu podepsat na 7 dní)">
+                                                    <Button Style="{StaticResource IconButton}" Click="RefreshApp_Click" Tag="{Binding}" ToolTip="Refresh (re-sign for 7 days)">
                                                         <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14"/>
                                                     </Button>
-                                                    <Button Style="{StaticResource IconButton}" Click="RemoveApp_Click" Tag="{Binding}" ToolTip="Odebrat" Margin="4,0,0,0">
+                                                    <Button Style="{StaticResource IconButton}" Click="RemoveApp_Click" Tag="{Binding}" ToolTip="Remove" Margin="4,0,0,0">
                                                         <TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="14"/>
                                                     </Button>
                                                 </StackPanel>
@@ -260,13 +260,13 @@
                     <!-- ===== ACCOUNT ===== -->
                     <ScrollViewer x:Name="PageAccount" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                         <StackPanel MaxWidth="560" HorizontalAlignment="Left">
-                            <TextBlock Style="{StaticResource Title}" Text="Účet"/>
-                            <TextBlock Style="{StaticResource Subtitle}" Text="Čím se mají aplikace podepisovat."/>
+                            <TextBlock Style="{StaticResource Title}" Text="Account"/>
+                            <TextBlock Style="{StaticResource Subtitle}" Text="What your apps should be signed with."/>
 
                             <Border Background="{DynamicResource NavSelected}" CornerRadius="9" Margin="0,20,0,0" HorizontalAlignment="Left">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton x:Name="ModeAppleId" Style="{StaticResource Segment}" Content="Apple ID" GroupName="mode" Checked="Mode_Checked" MinWidth="150"/>
-                                    <RadioButton x:Name="ModeCustom" Style="{StaticResource Segment}" Content="Vlastní certifikát" GroupName="mode" Checked="Mode_Checked" MinWidth="150"/>
+                                    <RadioButton x:Name="ModeCustom" Style="{StaticResource Segment}" Content="Own certificate" GroupName="mode" Checked="Mode_Checked" MinWidth="150"/>
                                 </StackPanel>
                             </Border>
 
@@ -278,49 +278,49 @@
                                                 <TextBlock x:Name="AvatarInitial" Text="?" FontFamily="{StaticResource DisplayFont}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                             </Border>
                                             <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="SignedInText" FontSize="15" FontWeight="SemiBold" Text="Nepřihlášeno"/>
+                                                <TextBlock x:Name="SignedInText" FontSize="15" FontWeight="SemiBold" Text="Not signed in"/>
                                                 <TextBlock x:Name="SignedInSub" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </DockPanel>
                                         <Rectangle Height="1" Fill="{DynamicResource Divider}" Margin="0,16"/>
                                         <TextBlock Style="{StaticResource FieldLabel}" Text="Apple ID"/>
                                         <TextBox x:Name="AppleIdBox"/>
-                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Heslo" Margin="2,14,0,6"/>
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Password" Margin="2,14,0,6"/>
                                         <PasswordBox x:Name="PasswordBox"/>
                                         <CheckBox x:Name="RememberBox" Margin="0,16,0,0">
                                             <StackPanel>
-                                                <TextBlock Text="Zapamatovat heslo"/>
-                                                <TextBlock Text="Šifrovaně pro tvůj účet Windows. Potřeba pro automatickou obnovu." FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                                <TextBlock Text="Remember password"/>
+                                                <TextBlock Text="Encrypted for your Windows account. Needed for auto refresh." FontSize="11" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </CheckBox>
                                         <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
-                                            <Button x:Name="SignInButton" Content="Přihlásit" Click="SignIn_Click" MinWidth="120"/>
-                                            <Button x:Name="SignOutButton" Content="Odhlásit" Style="{StaticResource Secondary}" Click="SignOut_Click" Margin="10,0,0,0"/>
+                                            <Button x:Name="SignInButton" Content="Sign in" Click="SignIn_Click" MinWidth="120"/>
+                                            <Button x:Name="SignOutButton" Content="Sign out" Style="{StaticResource Secondary}" Click="SignOut_Click" Margin="10,0,0,0"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
                                 <DockPanel Margin="6,12,0,0">
                                     <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Top" Margin="0,2,10,0"/>
-                                    <TextBlock Style="{StaticResource Caption}" Text="Heslo jde jen přímo na servery Apple. Anisette server dostává pouze identitu tohoto počítače, ne tvé údaje. Doporučuji vedlejší Apple ID."/>
+                                    <TextBlock Style="{StaticResource Caption}" Text="Your password goes straight to Apple's servers only. The anisette server gets just this computer's identity, not your details. A secondary Apple ID is recommended."/>
                                 </DockPanel>
                             </StackPanel>
 
                             <Border x:Name="CustomPanel" Style="{StaticResource CardBox}" Padding="18" Margin="0,16,0,0" Visibility="Collapsed">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Certifikát (.p12)"/>
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Certificate (.p12)"/>
                                     <DockPanel>
-                                        <Button DockPanel.Dock="Right" Content="Vybrat…" Style="{StaticResource Secondary}" Click="PickP12_Click" Margin="8,0,0,0"/>
+                                        <Button DockPanel.Dock="Right" Content="Choose…" Style="{StaticResource Secondary}" Click="PickP12_Click" Margin="8,0,0,0"/>
                                         <TextBox x:Name="P12Box" IsReadOnly="True"/>
                                     </DockPanel>
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Heslo k certifikátu" Margin="2,14,0,6"/>
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Certificate password" Margin="2,14,0,6"/>
                                     <PasswordBox x:Name="P12PasswordBox"/>
-                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Provisioning profil (.mobileprovision)" Margin="2,14,0,6"/>
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Provisioning profile (.mobileprovision)" Margin="2,14,0,6"/>
                                     <DockPanel>
-                                        <Button DockPanel.Dock="Right" Content="Vybrat…" Style="{StaticResource Secondary}" Click="PickProfile_Click" Margin="8,0,0,0"/>
+                                        <Button DockPanel.Dock="Right" Content="Choose…" Style="{StaticResource Secondary}" Click="PickProfile_Click" Margin="8,0,0,0"/>
                                         <TextBox x:Name="ProfileBox" IsReadOnly="True"/>
                                     </DockPanel>
                                     <TextBlock x:Name="ProfileInfoText" Style="{StaticResource Caption}" Margin="2,10,0,0"/>
-                                    <Button Content="Uložit" Click="SaveCustom_Click" HorizontalAlignment="Left" Margin="0,18,0,0" MinWidth="120"/>
+                                    <Button Content="Save" Click="SaveCustom_Click" HorizontalAlignment="Left" Margin="0,18,0,0" MinWidth="120"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -329,15 +329,15 @@
                     <!-- ===== SETTINGS ===== -->
                     <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
                         <StackPanel MaxWidth="620" HorizontalAlignment="Left">
-                            <TextBlock Style="{StaticResource Title}" Text="Nastavení"/>
+                            <TextBlock Style="{StaticResource Title}" Text="Settings"/>
 
                             <TextBlock Style="{StaticResource Section}" Text="ANISETTE SERVER"/>
                             <Border Style="{StaticResource CardBox}">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource Caption}" Text="Apple vyžaduje „identitu stroje“. Spočítá ji veřejný server, stejně jako u SideStore. Když přihlášení nejde, zkus jiný."/>
+                                    <TextBlock Style="{StaticResource Caption}" Text="Apple requires a “machine identity”. A public server computes it, same as with SideStore. If sign-in fails, try another one."/>
                                     <DockPanel Margin="0,12,0,0">
-                                        <Button DockPanel.Dock="Right" Content="Otestovat" Click="TestAnisette_Click" Margin="8,0,0,0"/>
-                                        <Button DockPanel.Dock="Right" Content="Seznam serverů" Style="{StaticResource Secondary}" Click="LoadServers_Click" Margin="8,0,0,0"/>
+                                        <Button DockPanel.Dock="Right" Content="Test" Click="TestAnisette_Click" Margin="8,0,0,0"/>
+                                        <Button DockPanel.Dock="Right" Content="Server list" Style="{StaticResource Secondary}" Click="LoadServers_Click" Margin="8,0,0,0"/>
                                         <ComboBox x:Name="AnisetteCombo" IsEditable="True"/>
                                     </DockPanel>
                                     <TextBlock x:Name="AnisetteStatus" Margin="2,8,0,0">
@@ -352,45 +352,45 @@
                                 </StackPanel>
                             </Border>
 
-                            <TextBlock Style="{StaticResource Section}" Text="PODEPISOVÁNÍ"/>
+                            <TextBlock Style="{StaticResource Section}" Text="SIGNING"/>
                             <Border Style="{StaticResource CardBox}" Padding="0">
                                 <StackPanel>
                                     <Border Style="{StaticResource Row}">
                                         <CheckBox x:Name="OptRemoveExt">
                                             <StackPanel>
-                                                <TextBlock Text="Odebrat rozšíření aplikace"/>
-                                                <TextBlock Text="Widgety a share extensions. U bezplatného účtu šetří App ID." FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
+                                                <TextBlock Text="Remove app extensions"/>
+                                                <TextBlock Text="Widgets and share extensions. Saves App IDs on a free account." FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </CheckBox>
                                     </Border>
                                     <Border Style="{StaticResource Row}">
-                                        <CheckBox x:Name="OptRemoveWatch" Content="Odebrat aplikaci pro Apple Watch"/>
+                                        <CheckBox x:Name="OptRemoveWatch" Content="Remove Apple Watch app"/>
                                     </Border>
                                     <Border Style="{StaticResource Row}">
                                         <CheckBox x:Name="OptKeepBundle">
                                             <StackPanel>
-                                                <TextBlock Text="Zachovat původní bundle ID"/>
-                                                <TextBlock Text="Jen pro placený vývojářský účet." FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
+                                                <TextBlock Text="Keep the original bundle ID"/>
+                                                <TextBlock Text="Paid developer accounts only." FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </CheckBox>
                                     </Border>
                                     <Border Style="{StaticResource RowLast}">
                                         <StackPanel>
-                                            <TextBlock Style="{StaticResource FieldLabel}" Text="Cesta k zsign.exe (prázdné = přibalený)"/>
+                                            <TextBlock Style="{StaticResource FieldLabel}" Text="Path to zsign.exe (empty = bundled)"/>
                                             <TextBox x:Name="ZsignBox"/>
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
                             </Border>
 
-                            <TextBlock Style="{StaticResource Section}" Text="AUTOMATICKÁ OBNOVA"/>
+                            <TextBlock Style="{StaticResource Section}" Text="AUTO REFRESH"/>
                             <Border Style="{StaticResource CardBox}" Padding="0">
                                 <StackPanel>
                                     <Border Style="{StaticResource Row}">
                                         <CheckBox x:Name="OptAutoRefresh">
                                             <StackPanel>
-                                                <TextBlock Text="Obnovovat automaticky"/>
-                                                <TextBlock Text="Když je iPhone připojený a SideLoad běží." FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
+                                                <TextBlock Text="Refresh automatically"/>
+                                                <TextBlock Text="While the iPhone is connected and SideLoad is running." FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                             </StackPanel>
                                         </CheckBox>
                                     </Border>
@@ -398,15 +398,15 @@
                                         <DockPanel>
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                                 <TextBox x:Name="OptDays" Width="48" TextAlignment="Center" Padding="4,0"/>
-                                                <TextBlock Text="dní" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="8,0,0,0"/>
+                                                <TextBlock Text="days" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="8,0,0,0"/>
                                             </StackPanel>
-                                            <TextBlock Text="Obnovit, když zbývá méně než" VerticalAlignment="Center"/>
+                                            <TextBlock Text="Refresh when less than" VerticalAlignment="Center"/>
                                         </DockPanel>
                                     </Border>
                                 </StackPanel>
                             </Border>
 
-                            <TextBlock Style="{StaticResource Section}" Text="DIAGNOSTIKA"/>
+                            <TextBlock Style="{StaticResource Section}" Text="DIAGNOSTICS"/>
                             <Border Style="{StaticResource CardBox}" Padding="0" Cursor="Hand" MouseLeftButtonUp="OpenLog_Click">
                                 <Border Style="{StaticResource RowLast}" Background="Transparent">
                                     <DockPanel>
@@ -414,15 +414,15 @@
                                         <TextBlock DockPanel.Dock="Left" Text="&#xE9F9;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource Muted}" Width="28" HorizontalAlignment="Left"/>
                                         <StackPanel>
                                             <TextBlock Text="Log"/>
-                                            <TextBlock Text="Podrobný záznam všeho, co SideLoad dělá. Hodí se při hledání chyby." FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
+                                            <TextBlock Text="A detailed record of everything SideLoad does. Useful for tracking down problems." FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </Border>
                             </Border>
 
                             <StackPanel Orientation="Horizontal" Margin="0,20,0,10">
-                                <Button Content="Uložit nastavení" Click="SaveSettings_Click"/>
-                                <Button Content="Otevřít složku dat" Style="{StaticResource Secondary}" Click="OpenData_Click" Margin="10,0,0,0"/>
+                                <Button Content="Save settings" Click="SaveSettings_Click"/>
+                                <Button Content="Open data folder" Style="{StaticResource Secondary}" Click="OpenData_Click" Margin="10,0,0,0"/>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
@@ -437,7 +437,7 @@
                             <Button Style="{StaticResource IconButton}" HorizontalAlignment="Left" Width="Auto" Padding="6,4" Margin="-8,0,0,4" Click="BackToSettings_Click">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE76B;" Style="{StaticResource Icon}" FontSize="11" Foreground="{DynamicResource Accent}"/>
-                                    <TextBlock Text="Nastavení" Foreground="{DynamicResource Accent}" Margin="6,0,0,0"/>
+                                    <TextBlock Text="Settings" Foreground="{DynamicResource Accent}" Margin="6,0,0,0"/>
                                 </StackPanel>
                             </Button>
                             <TextBlock Style="{StaticResource Title}" Text="Log"/>
@@ -462,7 +462,7 @@
                     <Border.Effect><DropShadowEffect BlurRadius="32" ShadowDepth="8" Opacity="0.28" Direction="270"/></Border.Effect>
                     <Border.RenderTransform><TranslateTransform x:Name="StatusY"/></Border.RenderTransform>
                     <DockPanel>
-                        <Button x:Name="CancelButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="Cancel_Click" ToolTip="Zrušit" Margin="10,0,0,0">
+                        <Button x:Name="CancelButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Click="Cancel_Click" ToolTip="Cancel" Margin="10,0,0,0">
                             <TextBlock Text="&#xE711;" Style="{StaticResource Icon}" FontSize="12"/>
                         </Button>
                         <Grid DockPanel.Dock="Left" Width="24" Margin="0,0,12,0" VerticalAlignment="Center">

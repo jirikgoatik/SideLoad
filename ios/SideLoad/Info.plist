@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>cs</string>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>SideLoad</string>
 	<key>CFBundleExecutable</key>
@@ -59,7 +59,7 @@
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>SideLoad se spojí se SideLoadem v počítači ve stejné Wi-Fi a s tímto iPhonem přes LocalDevVPN.</string>
+	<string>SideLoad connects to SideLoad on your computer over the same Wi-Fi, and to this iPhone through LocalDevVPN.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_remotepairing._tcp</string>

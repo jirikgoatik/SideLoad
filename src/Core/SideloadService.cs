@@ -54,12 +54,12 @@ public sealed class SideloadService
 
         var api = new DeveloperApi(Anisette, session);
         var teams = await api.ListTeamsAsync(ct);
-        if (teams.Count == 0) throw new UserException("K tomuto Apple ID nepatří žádný vývojářský tým. Přihlas se jednou do Xcode nebo na developer.apple.com a přijmi podmínky.");
+        if (teams.Count == 0) throw new UserException("This Apple ID has no developer team. Sign in once to Xcode or developer.apple.com and accept the terms.");
         var team = teams.FirstOrDefault(t => t.Id == Settings.TeamId) ?? teams[0];
         Settings.TeamId = team.Id;
         Settings.TeamName = team.Name;
         Settings.Save();
-        Log.Write($"Tým: {team.Name} ({team.Id}, {team.Type}).");
+        Log.Write($"Team: {team.Name} ({team.Id}, {team.Type}).");
         SessionChanged?.Invoke();
         return session;
     }
@@ -77,8 +77,8 @@ public sealed class SideloadService
         if (IsSignedIn) return _session!;
         var password = Settings.GetPassword();
         if (string.IsNullOrEmpty(Settings.AppleId) || string.IsNullOrEmpty(password))
-            throw new UserException("Nejsi přihlášený. Přihlas se Apple ID v záložce Účet.");
-        Log.Write("Obnovuji přihlášení Apple ID…");
+            throw new UserException("You're not signed in. Sign in with your Apple ID on the Account page.");
+        Log.Write("Renewing Apple ID sign-in…");
         return await SignInAsync(Settings.AppleId, password, true, prompts, ct);
     }
 
@@ -102,11 +102,11 @@ public sealed class SideloadService
         IProgress<(int percent, string status)>? progress, CancellationToken ct)
     {
         var zsign = AppPaths.FindZsign(Settings.ZsignPath)
-                    ?? throw new UserException("Nenašel jsem zsign.exe. Nastav cestu v Nastavení.");
+                    ?? throw new UserException("zsign.exe not found. Set its path in Settings.");
 
-        progress?.Report((2, "Čtu .ipa…"));
+        progress?.Report((2, "Reading .ipa…"));
         var info = Ipa.Read(ipaPath);
-        Log.Write($"Instaluji {info.Name} {info.Version} ({info.BundleId}) do {device.Name}.");
+        Log.Write($"Installing {info.Name} {info.Version} ({info.BundleId}) to {device.Name}.");
 
         // keep an unsigned copy for later refreshes
         var stored = Path.Combine(AppPaths.Ipas, SafeFile(info.BundleId) + ".ipa");
@@ -125,23 +125,23 @@ public sealed class SideloadService
         {
             if (Settings.Mode == SigningMode.AppleId)
             {
-                progress?.Report((5, "Přihlašuji Apple ID…"));
+                progress?.Report((5, "Signing in to Apple ID…"));
                 var session = await EnsureSessionAsync(prompts, ct);
                 var api = new DeveloperApi(Anisette, session);
-                teamId = Settings.TeamId ?? throw new UserException("Není vybraný tým. Přihlas se znovu.");
+                teamId = Settings.TeamId ?? throw new UserException("No team selected. Sign in again.");
 
-                progress?.Report((10, "Registruji zařízení…"));
+                progress?.Report((10, "Registering device…"));
                 var devices = await api.ListDevicesAsync(teamId, ct);
                 if (!devices.Any(d => string.Equals(d.Udid, device.Udid, StringComparison.OrdinalIgnoreCase)))
                 {
                     await api.RegisterDeviceAsync(teamId, device.Udid, device.Name, ct);
-                    Log.Write($"Zařízení {device.Name} zaregistrováno.");
+                    Log.Write($"Device {device.Name} registered.");
                 }
 
-                progress?.Report((15, "Připravuji certifikát…"));
+                progress?.Report((15, "Preparing certificate…"));
                 var (keyPem, certDer, certExpires) = await EnsureCertificateAsync(api, teamId, prompts, ct);
 
-                progress?.Report((20, "Připravuji App ID a profil…"));
+                progress?.Report((20, "Preparing App ID and profile…"));
                 bundleId = Settings.KeepOriginalBundleId ? info.BundleId : $"{info.BundleId}.{teamId}";
                 var appIds = await api.ListAppIdsAsync(teamId, ct);
                 var appId = appIds.FirstOrDefault(a => string.Equals(a.Identifier, bundleId, StringComparison.OrdinalIgnoreCase));
@@ -150,11 +150,11 @@ public sealed class SideloadService
                     try
                     {
                         appId = await api.AddAppIdAsync(teamId, bundleId, AppIdName(info.Name), ct);
-                        Log.Write($"Vytvořeno App ID {bundleId}.");
+                        Log.Write($"Created App ID {bundleId}.");
                     }
                     catch (DeveloperApiException ex)
                     {
-                        throw new UserException($"App ID nejde vytvořit: {ex.Text}. Bezplatné Apple ID dovoluje 10 App ID za 7 dní.", ex);
+                        throw new UserException($"Can't create App ID: {ex.Text}. A free Apple ID allows 10 App IDs per 7 days.", ex);
                     }
                 }
                 var profile = await api.DownloadProfileAsync(teamId, appId.Id, ct);
@@ -162,12 +162,12 @@ public sealed class SideloadService
 
                 if (companion)
                 {
-                    progress?.Report((25, "Připravuji SideLoad pro iPhone…"));
+                    progress?.Report((25, "Preparing SideLoad for iPhone…"));
                     Settings.Certificates.TryGetValue(teamId, out var shared);
                     MobileCompanion.InjectConfig(stored, signInput, MobileCompanion.BuildConfig(Settings, device, shared, teamId));
                 }
 
-                progress?.Report((28, "Podepisuji…"));
+                progress?.Report((28, "Signing…"));
                 await Zsign.SignAsync(zsign, new SignRequest
                 {
                     InputIpa = signInput,
@@ -184,16 +184,16 @@ public sealed class SideloadService
             else
             {
                 if (string.IsNullOrEmpty(Settings.CustomP12Path) || !File.Exists(Settings.CustomP12Path))
-                    throw new UserException("Vyber certifikát .p12 v záložce Účet.");
+                    throw new UserException("Choose a .p12 certificate on the Account page.");
                 if (string.IsNullOrEmpty(Settings.CustomProfilePath) || !File.Exists(Settings.CustomProfilePath))
-                    throw new UserException("Vyber provisioning profil .mobileprovision v záložce Účet.");
+                    throw new UserException("Choose a .mobileprovision profile on the Account page.");
 
                 var profile = await File.ReadAllBytesAsync(Settings.CustomProfilePath, ct);
                 var profileInfo = ProvisioningProfile.Parse(profile);
                 if (profileInfo.Devices.Count > 0 && !profileInfo.Devices.Contains(device.Udid, StringComparer.OrdinalIgnoreCase))
-                    Log.Write($"Varování: profil „{profileInfo.Name}“ neobsahuje UDID {device.Udid}, iPhone ho nejspíš odmítne.");
+                    Log.Write($"Warning: profile “{profileInfo.Name}” doesn't contain UDID {device.Udid}; the iPhone will probably reject it.");
                 if (profileInfo.ExpiresUtc < DateTime.UtcNow)
-                    throw new UserException($"Provisioning profil „{profileInfo.Name}“ vypršel {profileInfo.ExpiresUtc.ToLocalTime():d}.");
+                    throw new UserException($"Provisioning profile “{profileInfo.Name}” expired {profileInfo.ExpiresUtc.ToLocalTime():d}.");
 
                 bundleId = profileInfo.IsWildcard ? info.BundleId : profileInfo.BundleId;
                 teamId = profileInfo.TeamId;
@@ -203,7 +203,7 @@ public sealed class SideloadService
                 if (companion)
                     MobileCompanion.InjectConfig(stored, signInput, MobileCompanion.BuildConfig(Settings, device, null, teamId));
 
-                progress?.Report((28, "Podepisuji…"));
+                progress?.Report((28, "Signing…"));
                 await Zsign.SignAsync(zsign, new SignRequest
                 {
                     InputIpa = signInput,
@@ -218,7 +218,7 @@ public sealed class SideloadService
                 expires = profileInfo.ExpiresUtc;
             }
 
-            progress?.Report((40, "Nahrávám do zařízení…"));
+            progress?.Report((40, "Uploading to device…"));
             await DeviceService.InstallAsync(device, signed, progress, ct);
             if (companion) await DeviceService.EnableWifiConnectionsAsync(device);
         }
@@ -248,7 +248,7 @@ public sealed class SideloadService
         app.ExpiresUtc = expires;
         AppStore.Save(Apps);
         AppsChanged?.Invoke();
-        Log.Write($"✔ {info.Name} nainstalováno, platí do {expires.ToLocalTime():d.M.yyyy HH:mm}.");
+        Log.Write($"✔ {info.Name} installed, valid until {expires.ToLocalTime():d.M.yyyy HH:mm}.");
         return app;
     }
 
@@ -256,8 +256,8 @@ public sealed class SideloadService
         IProgress<(int percent, string status)>? progress, CancellationToken ct)
     {
         if (!File.Exists(app.IpaPath))
-            throw new UserException($"Původní .ipa pro {app.Name} chybí ({app.IpaPath}). Nainstaluj ji znovu.");
-        Log.Write($"Obnovuji {app.Name}…");
+            throw new UserException($"The original .ipa for {app.Name} is missing ({app.IpaPath}). Install it again.");
+        Log.Write($"Refreshing {app.Name}…");
         await InstallAsync(app.IpaPath, device, prompts, progress, ct);
     }
 
@@ -266,7 +266,7 @@ public sealed class SideloadService
         if (device != null && device.Udid == app.DeviceUdid)
         {
             await DeviceService.UninstallAsync(device, app.BundleId);
-            Log.Write($"{app.Name} odinstalováno ze zařízení.");
+            Log.Write($"{app.Name} uninstalled from the device.");
         }
         Apps.Remove(app);
         AppStore.Save(Apps);
@@ -295,7 +295,7 @@ public sealed class SideloadService
             }
             catch (CryptographicException)
             {
-                Log.Write("Uložený klíč certifikátu nejde přečíst, vytvořím nový certifikát.");
+                Log.Write("Can't read the saved certificate key; creating a new certificate.");
             }
         }
 
@@ -307,7 +307,7 @@ public sealed class SideloadService
         }
         catch (DeveloperApiException first)
         {
-            Log.Write($"Nový certifikát nejde vytvořit ({first.Text}), ruším staré certifikáty SideLoad…");
+            Log.Write($"Can't create a new certificate ({first.Text}); revoking old SideLoad certificates…");
             var ours = certs.Where(c => c.MachineName == MachineName).ToList();
             foreach (var c in ours) await api.RevokeCertificateAsync(teamId, c.SerialNumber, ct);
             try
@@ -320,8 +320,8 @@ public sealed class SideloadService
                 if (others.Count == 0) throw;
                 var names = string.Join(", ", others.Select(c => c.MachineName ?? c.Name));
                 bool ok = await prompts.ConfirmAsync(
-                    $"Tvůj účet už má maximální počet vývojářských certifikátů ({names}).\n\n" +
-                    "Mám je zrušit a vytvořit nový pro SideLoad? Aplikace podepsané těmi certifikáty (např. přes AltStore/SideStore) přestanou fungovat.");
+                    $"Your account already has the maximum number of development certificates ({names}).\n\n" +
+                    "Revoke them and create a new one for SideLoad? Apps signed with those certificates (e.g. via AltStore/SideStore) will stop working.");
                 if (!ok) throw new OperationCanceledException();
                 foreach (var c in others) await api.RevokeCertificateAsync(teamId, c.SerialNumber, ct);
                 created = await api.SubmitCsrAsync(teamId, csr, MachineName, ct);
@@ -330,8 +330,8 @@ public sealed class SideloadService
 
         var list = await api.ListCertificatesAsync(teamId, ct);
         var cert = list.FirstOrDefault(c => SameSerial(c.SerialNumber, created.Serial) || c.Id == created.Id)
-                   ?? throw new UserException("Nový certifikát se nepodařilo stáhnout.");
-        var der = cert.Content ?? throw new UserException("Apple nevrátil obsah certifikátu.");
+                   ?? throw new UserException("Couldn't download the new certificate.");
+        var der = cert.Content ?? throw new UserException("Apple returned no certificate content.");
         var expires = CertificateFactory.NotAfter(der);
 
         Settings.Certificates[teamId] = new CertRecord
@@ -343,7 +343,7 @@ public sealed class SideloadService
             ExpiresUtc = expires,
         };
         Settings.Save();
-        Log.Write($"Vytvořen vývojářský certifikát (platí do {expires.ToLocalTime():d.M.yyyy}).");
+        Log.Write($"Created a development certificate (valid until {expires.ToLocalTime():d.M.yyyy}).");
         return (newKey.ExportPkcs8PrivateKeyPem(), der, expires);
     }
 
@@ -374,7 +374,7 @@ public sealed class SideloadService
             ExpiresUtc = expiresUtc,
         };
         Settings.Save();
-        Log.Write($"Převzat certifikát z iPhonu (platí do {expiresUtc.ToLocalTime():d.M.yyyy}).");
+        Log.Write($"Took over the certificate from the iPhone (valid until {expiresUtc.ToLocalTime():d.M.yyyy}).");
     }
 
     private static RSA CreateKey(out string csr)

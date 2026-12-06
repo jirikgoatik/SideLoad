@@ -1,26 +1,31 @@
 # SideLoad
 
-Windows aplikace pro instalaci .ipa do iPhonu, podobná AltServeru a SideStore. Napsaná v C# a WPF (.NET 8).
+A Windows app for installing .ipa files on an iPhone, similar to AltServer and SideStore. Written in C# and WPF (.NET 8). It comes with an iPhone companion app (SwiftUI) that can install and refresh apps on its own, or through the PC.
 
-## Spuštění
-`release\SideLoad.exe` (potřebuje .NET 8 Desktop Runtime). Data se ukládají do `%APPDATA%\SideLoad`, nebo do složky z proměnné prostředí `SIDELOAD_DATA`.
+## Running it
+Run `release\SideLoad.exe` (needs the .NET 8 Desktop Runtime). Data is stored in `%APPDATA%\SideLoad`, or in the folder named by the `SIDELOAD_DATA` environment variable.
 
-Pro připojení iPhonu musí běžet služba Apple Mobile Device. Dodává ji aplikace **Apple Devices** nebo iTunes z Microsoft Store. Při prvním připojení potvrď na iPhonu „Důvěřovat“. Na iOS 16 a novějším je navíc potřeba zapnout Nastavení → Soukromí a zabezpečení → Režim vývojáře.
+To connect an iPhone, the Apple Mobile Device service must be running. It comes with the **Apple Devices** app or iTunes from the Microsoft Store, or SideLoad can install just the driver. When you first connect, tap “Trust” on the iPhone. On iOS 16 and later you also need to turn on Settings → Privacy & Security → Developer Mode.
 
-## Jak to funguje
-1. **Účet**: buď přihlášení Apple ID (GrandSlam SRP + 2FA, stejně jako Xcode), nebo vlastní `.p12` + `.mobileprovision`.
-2. **Anisette**: Apple chce „identitu stroje“. Spočítá ji veřejný anisette v3 server, stejně jako v SideStore. Od 20. 11. 2026 fungují jen servery s Mac ADI (v seznamu serverů „kind 2“). Výchozí je `https://new.ani.sidestore.io`.
-3. SideLoad zaregistruje zařízení a vytvoří vývojářský certifikát (jméno stroje „SideLoad“), App ID `<bundle>.<TEAMID>` a provisioning profil.
-4. **zsign** (`tools\zsign`, v1.1.3) aplikaci podepíše. Ve výchozím nastavení odstraní rozšíření a aplikaci pro hodinky.
-5. **libimobiledevice** (NuGet `imobiledevice-net`) nahraje .ipa přes AFC a nainstaluje ji přes installation_proxy.
-6. Aplikace z bezplatného Apple ID platí 7 dní. SideLoad je obnoví ručně, nebo automaticky, když je iPhone připojený.
+## How it works
+1. **Account**: either an Apple ID sign-in (GrandSlam SRP + 2FA, same as Xcode), or your own `.p12` + `.mobileprovision`.
+2. **Anisette**: Apple wants a “machine identity”. A public anisette v3 server computes it, same as with SideStore. Since 20 Nov 2026 only servers with Mac ADI work (“kind 2” in the server list). The default is `https://new.ani.sidestore.io`.
+3. SideLoad registers the device and creates a development certificate (machine name “SideLoad”), an App ID `<bundle>.<TEAMID>` and a provisioning profile.
+4. **zsign** (`tools\zsign`, v1.1.3) signs the app. By default it strips app extensions and the Watch app.
+5. **libimobiledevice** (NuGet `imobiledevice-net`) uploads the .ipa over AFC and installs it through installation_proxy.
+6. Apps signed with a free Apple ID last 7 days. SideLoad refreshes them manually, or automatically while the iPhone is connected.
 
-## Limity bezplatného Apple ID
-3 aktivní aplikace na zařízení, 10 App ID za 7 dní a nejvýš 2 vývojářské certifikáty. Pokud certifikáty dojdou, SideLoad nabídne zrušit staré. Tím ale přestanou fungovat aplikace z AltStore/SideStore.
+## iPhone app (`ios/`)
+- Built by GitHub Actions (`.github/workflows/ios.yml`) as an unsigned `SideLoad-iOS.ipa` artifact.
+- Install it with the PC app: SideLoad embeds the pairing file, your certificate and a link to the PC (port 51888, same Wi-Fi) into it.
+- On the iPhone it signs apps with zsign and installs them through LocalDevVPN (App Store) and the idevice library, so no PC is needed. It can also ask the PC to refresh or install an app.
 
-## Test
-`SideLoad.exe --selftest` zapíše výsledek do `selftest.txt` v datové složce. Ověřuje plist, matematiku SRP, dešifrování tokenu, CSR, zsign, libimobiledevice, zřízení anisette a dotaz na Apple GSA s neexistujícím účtem.
-`SideLoad.exe --snapshot <složka>` uloží všechny stránky UI jako PNG.
+## Free Apple ID limits
+3 active apps per device, 10 App IDs per 7 days and at most 2 development certificates. When certificates run out, SideLoad offers to revoke the old ones. Apps installed through AltStore/SideStore will then stop working.
 
-## Pokročilé (settings.json)
-`ClientInfo` / `ClientUserAgent` určují, jak se klient představí Applu. Výchozí je macOS 27. Když Apple začne odmítat přihlášení, zkus jinou hodnotu nebo jiný server.
+## Testing
+`SideLoad.exe --selftest` writes its result to `selftest.txt` in the data folder. It checks plist handling, the SRP math, token decryption, CSR creation, zsign, libimobiledevice, anisette provisioning and an Apple GSA request for a non-existent account.
+`SideLoad.exe --snapshot <folder>` saves every UI page as a PNG.
+
+## Advanced (settings.json)
+`ClientInfo` / `ClientUserAgent` set how the client presents itself to Apple. The default is macOS 27. If Apple starts rejecting sign-ins, try another value or another server.

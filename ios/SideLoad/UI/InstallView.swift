@@ -12,7 +12,7 @@ struct InstallView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("SideLoad podepíše aplikaci tvým Apple ID a nainstaluje ji přímo do tohoto iPhonu.")
+                Text("SideLoad signs an app with your Apple ID and installs it right on this iPhone.")
                     .font(.system(size: 15)).foregroundStyle(Palette.muted)
 
                 // the "drop zone": tap to choose an .ipa
@@ -25,8 +25,8 @@ struct InstallView: View {
                                 .foregroundStyle(Palette.accent)
                                 .offset(y: pulse ? 3 : -3)
                         }
-                        Text("Vyber soubor .ipa").font(.system(size: 19, weight: .semibold)).foregroundStyle(.primary)
-                        Text("ze Souborů, iCloudu nebo staženou ze Safari").font(.system(size: 14)).foregroundStyle(Palette.muted)
+                        Text("Choose an .ipa file").font(.system(size: 19, weight: .semibold)).foregroundStyle(.primary)
+                        Text("from Files, iCloud or a Safari download").font(.system(size: 14)).foregroundStyle(Palette.muted)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 40)
@@ -39,7 +39,7 @@ struct InstallView: View {
 
                 if model.isLinkedToPC {
                     Button { viaPC = true; picking = true } label: {
-                        Label("Nainstalovat přes počítač", systemImage: "desktopcomputer")
+                        Label("Install via computer", systemImage: "desktopcomputer")
                     }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(model.isBusy || model.pcName == nil)
@@ -48,9 +48,9 @@ struct InstallView: View {
                 StatusCard()
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Fact(icon: "clock", text: "Bezplatné Apple ID: platnost 7 dní")
-                    Fact(icon: "iphone", text: "Až 3 aplikace najednou (včetně SideLoadu)")
-                    Fact(icon: "arrow.clockwise", text: "Obnova jde v iPhonu i přes počítač")
+                    Fact(icon: "clock", text: "Free Apple ID: valid for 7 days")
+                    Fact(icon: "iphone", text: "Up to 3 apps at once (SideLoad included)")
+                    Fact(icon: "arrow.clockwise", text: "Refresh on the iPhone or via computer")
                 }
                 .padding(.top, 4)
             }
@@ -58,7 +58,7 @@ struct InstallView: View {
             .padding(.bottom, 80)
         }
         .background(Palette.background.ignoresSafeArea())
-        .navigationTitle("Instalovat")
+        .navigationTitle("Install")
         .fileImporter(isPresented: $picking, allowedContentTypes: [Self.ipaType, .zip]) { result in
             guard case .success(let url) = result else { return }
             let access = url.startAccessingSecurityScopedResource()
@@ -82,15 +82,15 @@ struct StatusCard: View {
         Card(padding: 0) {
             VStack(spacing: 0) {
                 row(icon: "person.crop.circle", title: "Apple ID",
-                    detail: model.settings.appleId.isEmpty ? "Nepřihlášeno" : model.settings.appleId,
+                    detail: model.settings.appleId.isEmpty ? "Not signed in" : model.settings.appleId,
                     color: model.hasPassword || model.session != nil ? Palette.good : Palette.warn)
                 Divider().padding(.leading, 52)
                 row(icon: "lock.shield", title: "LocalDevVPN",
-                    detail: "Musí být zapnutá při instalaci a obnově", color: Palette.accent,
+                    detail: "Must be on while installing and refreshing", color: Palette.accent,
                     action: ("Zapnout", { UIApplication.shared.open(URL(string: "localdevvpn://enable?scheme=sideload")!) }))
                 Divider().padding(.leading, 52)
-                row(icon: "desktopcomputer", title: "Počítač",
-                    detail: model.pcName.map { "\($0) · online" } ?? (model.isLinkedToPC ? "Offline – obnova jen v iPhonu" : "Nepropojeno"),
+                row(icon: "desktopcomputer", title: "Computer",
+                    detail: model.pcName.map { "\($0) · online" } ?? (model.isLinkedToPC ? "Offline – refresh on iPhone only" : "Not linked"),
                     color: model.pcName != nil ? Palette.good : Palette.faint)
             }
         }

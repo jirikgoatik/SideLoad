@@ -6,7 +6,7 @@ struct AppsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Aplikace z bezplatného Apple ID platí 7 dní. Obnov je tady v iPhonu, nebo je nech obnovit počítač.")
+                Text("Apps signed with a free Apple ID last 7 days. Refresh them here on the iPhone, or let your computer do it.")
                     .font(.system(size: 15)).foregroundStyle(Palette.muted)
 
                 SelfRow()
@@ -14,15 +14,15 @@ struct AppsView: View {
                 ForEach(model.apps.sorted { $0.expires < $1.expires }) { app in AppRow(app: app) }
 
                 if !model.pcApps.isEmpty {
-                    SectionLabel(text: "Nainstalováno z počítače")
+                    SectionLabel(text: "Installed from computer")
                     ForEach(model.pcApps) { PCAppRow(app: $0) }
                 }
 
                 if model.apps.isEmpty && model.pcApps.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "square.stack").font(.system(size: 34)).foregroundStyle(Palette.faint)
-                        Text("Zatím žádné aplikace").font(.system(size: 17, weight: .semibold))
-                        Text("Nainstalované aplikace se objeví tady.").font(.system(size: 14)).foregroundStyle(Palette.muted)
+                        Text("No apps yet").font(.system(size: 17, weight: .semibold))
+                        Text("Installed apps show up here.").font(.system(size: 14)).foregroundStyle(Palette.muted)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 40)
                 }
@@ -31,7 +31,7 @@ struct AppsView: View {
             .padding(.bottom, 80)
         }
         .background(Palette.background.ignoresSafeArea())
-        .navigationTitle("Moje aplikace")
+        .navigationTitle("My apps")
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button { model.refreshAll() } label: { Image(systemName: "arrow.clockwise") }.disabled(model.isBusy)
@@ -61,7 +61,7 @@ struct ExpiryView: View {
     }
 
     static func text(_ left: TimeInterval) -> String {
-        if left <= 0 { return "Vypršelo" }
+        if left <= 0 { return "Expired" }
         let d = Int(left / 86400), h = Int(left.truncatingRemainder(dividingBy: 86400) / 3600)
         return d > 0 ? "\(d) d \(h) h" : "\(h) h \(Int(left.truncatingRemainder(dividingBy: 3600) / 60)) min"
     }
@@ -81,15 +81,15 @@ struct AppRow: View {
                     ExpiryView(expires: app.expires).padding(.top, 2)
                 }
                 Menu {
-                    Button { model.refresh(app) } label: { Label("Obnovit v iPhonu", systemImage: "iphone") }
+                    Button { model.refresh(app) } label: { Label("Refresh on iPhone", systemImage: "iphone") }
                     if model.isLinkedToPC {
                         Button { model.refreshViaPC(bundleId: app.bundleId, name: app.name) } label: {
-                            Label("Obnovit přes počítač", systemImage: "desktopcomputer")
+                            Label("Refresh via computer", systemImage: "desktopcomputer")
                         }.disabled(model.pcName == nil)
                     }
-                    Button(role: .destructive) { model.remove(app) } label: { Label("Odinstalovat", systemImage: "trash") }
+                    Button(role: .destructive) { model.remove(app) } label: { Label("Uninstall", systemImage: "trash") }
                 } label: {
-                    Text("OBNOVIT")
+                    Text("REFRESH")
                 } primaryAction: {
                     model.refresh(app)
                 }
@@ -110,16 +110,16 @@ struct SelfRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("SideLoad").font(.system(size: 16, weight: .semibold))
                     if let exp = selfExpiry { ExpiryView(expires: exp).padding(.top, 2) }
-                    else { Text("Tato aplikace").font(.system(size: 12)).foregroundStyle(Palette.muted) }
+                    else { Text("This app").font(.system(size: 12)).foregroundStyle(Palette.muted) }
                 }
                 Menu {
-                    Button { model.refreshSelf() } label: { Label("Obnovit v iPhonu", systemImage: "iphone") }
+                    Button { model.refreshSelf() } label: { Label("Refresh on iPhone", systemImage: "iphone") }
                     if model.isLinkedToPC, let id = Bundle.main.bundleIdentifier {
                         Button { model.refreshViaPC(bundleId: id, name: "SideLoad") } label: {
-                            Label("Obnovit přes počítač", systemImage: "desktopcomputer")
+                            Label("Refresh via computer", systemImage: "desktopcomputer")
                         }.disabled(model.pcName == nil)
                     }
-                } label: { Text("OBNOVIT") } primaryAction: { model.refreshSelf() }
+                } label: { Text("REFRESH") } primaryAction: { model.refreshSelf() }
                 .buttonStyle(PillButtonStyle())
                 .disabled(model.isBusy)
             }
@@ -143,15 +143,15 @@ struct PCAppRow: View {
                 AppIconView(image: nil, name: app.name)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(app.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                    Text("\(app.version)  ·  z počítače").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                    Text("\(app.version)  ·  from computer").font(.system(size: 12)).foregroundStyle(Palette.muted)
                     ExpiryView(expires: app.expires).padding(.top, 2)
                 }
                 Menu {
                     Button { model.refreshViaPC(bundleId: app.bundleId, name: app.name) } label: {
-                        Label("Obnovit přes počítač", systemImage: "desktopcomputer")
+                        Label("Refresh via computer", systemImage: "desktopcomputer")
                     }
-                    Button { model.adopt(app) } label: { Label("Převzít do iPhonu", systemImage: "arrow.down.to.line") }
-                } label: { Text("OBNOVIT") } primaryAction: { model.refreshViaPC(bundleId: app.bundleId, name: app.name) }
+                    Button { model.adopt(app) } label: { Label("Move to iPhone", systemImage: "arrow.down.to.line") }
+                } label: { Text("REFRESH") } primaryAction: { model.refreshViaPC(bundleId: app.bundleId, name: app.name) }
                 .buttonStyle(PillButtonStyle())
                 .disabled(model.isBusy || model.pcName == nil)
             }

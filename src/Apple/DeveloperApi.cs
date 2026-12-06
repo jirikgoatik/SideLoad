@@ -66,7 +66,7 @@ public sealed class DeveloperApi
             ["machineId"] = Guid.NewGuid().ToString().ToUpperInvariant(),
             ["machineName"] = machineName,
         }, ct);
-        var req = r.Dict("certRequest") ?? throw new UserException("Apple nevrátil vytvořený certifikát.");
+        var req = r.Dict("certRequest") ?? throw new UserException("Apple didn't return the created certificate.");
         return (req.Str("certificateId") ?? "", req.Str("serialNum") ?? req.Str("serialNumber") ?? "");
     }
 
@@ -86,7 +86,7 @@ public sealed class DeveloperApi
     public async Task<AppId> AddAppIdAsync(string teamId, string identifier, string name, CancellationToken ct = default)
     {
         var r = await SendAsync("ios/addAppId.action", teamId, new() { ["identifier"] = identifier, ["name"] = name }, ct);
-        var a = r.Dict("appId") ?? throw new UserException("Apple nevrátil vytvořené App ID.");
+        var a = r.Dict("appId") ?? throw new UserException("Apple didn't return the created App ID.");
         return new AppId(a.Str("appIdId") ?? "", a.Str("identifier") ?? identifier, a.Str("name") ?? name);
     }
 
@@ -94,7 +94,7 @@ public sealed class DeveloperApi
     {
         var r = await SendAsync("ios/downloadTeamProvisioningProfile.action", teamId, new() { ["appIdId"] = appIdId }, ct);
         return r.Dict("provisioningProfile")?.Data("encodedProfile")
-               ?? throw new UserException("Apple nevrátil provisioning profil.");
+               ?? throw new UserException("Apple didn't return a provisioning profile.");
     }
 
     private async Task<Dictionary<string, object>> SendAsync(string action, string? teamId, Dictionary<string, object>? parameters, CancellationToken ct)
@@ -125,12 +125,12 @@ public sealed class DeveloperApi
         var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
         Dictionary<string, object> dict;
         try { dict = Plist.ParseDict(bytes); }
-        catch { throw new UserException($"Apple Developer API ({action}) vrátilo {(int)resp.StatusCode}."); }
+        catch { throw new UserException($"Apple Developer API ({action}) returned {(int)resp.StatusCode}."); }
 
         var code = dict.Int("resultCode") ?? 0;
         if (code != 0)
         {
-            var text = dict.Str("userString") ?? dict.Str("resultString") ?? "neznámá chyba";
+            var text = dict.Str("userString") ?? dict.Str("resultString") ?? "unknown error";
             throw new DeveloperApiException(code, text, action);
         }
         return dict;

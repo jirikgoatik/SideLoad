@@ -47,13 +47,13 @@ enum Crypto {
                 }
             }
         }
-        guard status == kCCSuccess else { throw UserError("Dešifrování odpovědi Apple selhalo (\(status)).") }
+        guard status == kCCSuccess else { throw UserError("Decrypting Apple's response failed (\(status)).") }
         return out.prefix(moved)
     }
 
     /// Apple's app-token blob: "XYZ" header (3 bytes, also the AAD), 16-byte IV, AES-256-GCM ciphertext + 16-byte tag.
     static func decryptAppleGCM(_ data: Data, key: Data) throws -> Data {
-        guard data.count >= 3 + 16 + 16 else { throw UserError("Šifrovaný token je příliš krátký.") }
+        guard data.count >= 3 + 16 + 16 else { throw UserError("Encrypted token is too short.") }
         let bytes = [UInt8](data)
         let header = Data(bytes[0..<3])
         let iv = Data(bytes[3..<19])

@@ -73,7 +73,7 @@ public static class MobileCompanion
         }
 
         try { d["PairingFile"] = Usbmux.ReadPairingFile(device.Udid); }
-        catch (Exception ex) { Log.Write($"Pairing soubor nejde přečíst: {ex.Message}"); }
+        catch (Exception ex) { Log.Write($"Can't read the pairing file: {ex.Message}"); }
 
         return Plist.ToXmlBytes(d);
     }
@@ -85,7 +85,7 @@ public static class MobileCompanion
         using var zip = ZipFile.Open(ipaOut, ZipArchiveMode.Update);
         var info = zip.Entries.FirstOrDefault(e => e.FullName.StartsWith("Payload/") && e.FullName.EndsWith(".app/Info.plist")
                                                    && e.FullName.Count(c => c == '/') == 2)
-                   ?? throw new UserException("V .ipa SideLoadu pro iPhone chybí Info.plist.");
+                   ?? throw new UserException("The SideLoad for iPhone .ipa is missing Info.plist.");
         var path = info.FullName[..^"Info.plist".Length] + "SideLoadConfig.plist";
         zip.GetEntry(path)?.Delete();
         var entry = zip.CreateEntry(path, CompressionLevel.Optimal);

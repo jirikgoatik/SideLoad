@@ -114,8 +114,8 @@ public static class DeviceService
         }
         catch (Exception ex)
         {
-            Log.Write($"Zařízení {udid}: {ex.Message}");
-            return new IosDevice(udid, "Zařízení (nedůvěřuje PC)", "", "?", network);
+            Log.Write($"Device {udid}: {ex.Message}");
+            return new IosDevice(udid, "Device (doesn't trust this PC)", "", "?", network);
         }
     }
 
@@ -127,7 +127,7 @@ public static class DeviceService
         {
             // try any connection
             err = Lib.iDevice.idevice_new_with_options(out dev, udid, (int)(iDeviceOptions.LookupUsbmux | iDeviceOptions.LookupNetwork));
-            if (err != iDeviceError.Success) throw new UserException($"Zařízení nejde otevřít ({err}). Je připojené?");
+            if (err != iDeviceError.Success) throw new UserException($"Can't open the device ({err}). Is it connected?");
         }
         return dev;
     }
@@ -146,9 +146,9 @@ public static class DeviceService
             {
                 using (plain) Lib.Lockdown.lockdownd_pair(plain, LockdownPairRecordHandle.Zero);
             }
-            throw new UserException("Odemkni iPhone a potvrď „Důvěřovat tomuto počítači“, pak zkus akci znovu.");
+            throw new UserException("Unlock the iPhone and confirm “Trust This Computer”, then try again.");
         }
-        throw new UserException($"Spojení s iPhonem selhalo ({err}).");
+        throw new UserException($"Connecting to the iPhone failed ({err}).");
     }
 
     private static string? GetString(LockdownClientHandle client, string key)
@@ -176,9 +176,9 @@ public static class DeviceService
             var value = Lib.Plist.plist_new_bool((char)1);
             var err = Lib.Lockdown.lockdownd_set_value(lockdown, "com.apple.mobile.wireless_lockdown", "EnableWifiConnections", value);
             value.SetHandleAsInvalid(); // lockdownd_set_value takes ownership of the node
-            Log.Write(err == LockdownError.Success ? "Zapnuta synchronizace přes Wi-Fi (PC může obnovovat bez kabelu)." : $"Wi-Fi synchronizaci nejde zapnout ({err}).");
+            Log.Write(err == LockdownError.Success ? "Wi-Fi sync turned on (the PC can refresh without a cable)." : $"Can't turn on Wi-Fi sync ({err}).");
         }
-        catch (Exception ex) { Log.Write($"Wi-Fi synchronizaci nejde zapnout: {ex.Message}"); }
+        catch (Exception ex) { Log.Write($"Can't turn on Wi-Fi sync: {ex.Message}"); }
         finally { DeviceLock.Release(); }
     });
 
@@ -201,13 +201,13 @@ public static class DeviceService
 
         // 1) upload via AFC
         var afcErr = lib.Afc.afc_client_start_service(dev, out var afc, Label);
-        if (afcErr != AfcError.Success) throw new UserException($"Služba AFC nejde spustit ({afcErr}).");
+        if (afcErr != AfcError.Success) throw new UserException($"Can't start the AFC service ({afcErr}).");
         using (afc)
         {
             lib.Afc.afc_make_directory(afc, "PublicStaging");
             ulong handle = 0;
             if (lib.Afc.afc_file_open(afc, remote, AfcFileMode.FopenWronly, ref handle) != AfcError.Success)
-                throw new UserException("Do iPhonu nejde zapsat dočasný soubor.");
+                throw new UserException("Can't write a temporary file to the iPhone.");
             try
             {
                 using var fs = File.OpenRead(ipaPath);
@@ -224,11 +224,11 @@ public static class DeviceService
                         var piece = offset == 0 ? chunk : chunk[(int)offset..];
                         uint written = 0;
                         var e = lib.Afc.afc_file_write(afc, handle, piece, (uint)(read - offset), ref written);
-                        if (e != AfcError.Success || written == 0) throw new UserException($"Přenos do iPhonu selhal ({e}).");
+                        if (e != AfcError.Success || written == 0) throw new UserException($"Transfer to the iPhone failed ({e}).");
                         offset += written;
                     }
                     sent += read;
-                    progress?.Report(((int)(sent * 40 / Math.Max(1, total)), "Nahrávám do zařízení…"));
+                    progress?.Report(((int)(sent * 40 / Math.Max(1, total)), "Uploading to device…"));
                 }
             }
             finally
@@ -240,7 +240,7 @@ public static class DeviceService
             try
             {
                 var ipErr = lib.InstallationProxy.instproxy_client_start_service(dev, out var ip, Label);
-                if (ipErr != InstallationProxyError.Success) throw new UserException($"Instalační služba nejde spustit ({ipErr}).");
+                if (ipErr != InstallationProxyError.Success) throw new UserException($"Can't start the installation service ({ipErr}).");
                 using (ip)
                 {
                     using var done = new ManualResetEventSlim(false);
@@ -262,21 +262,21 @@ public static class DeviceService
                             }
                             var pct = dict.Int("PercentComplete");
                             var s = dict.Str("Status") ?? "";
-                            if (pct is long p) progress?.Report((40 + (int)(p * 60 / 100), "Instaluji… " + s));
+                            if (pct is long p) progress?.Report((40 + (int)(p * 60 / 100), "Installing… " + s));
                             if (s == "Complete") done.Set();
                         }
                         catch { }
                     };
                     using var opts = lib.InstallationProxy.instproxy_client_options_new();
                     var err = lib.InstallationProxy.instproxy_install(ip, remote, opts, cb, IntPtr.Zero);
-                    if (err != InstallationProxyError.Success) throw new UserException($"Instalace se nespustila ({err}).");
+                    if (err != InstallationProxyError.Success) throw new UserException($"Installation didn't start ({err}).");
                     while (!done.Wait(500))
                     {
                         if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
                     }
                     GC.KeepAlive(cb);
                     if (error != null) throw new UserException(TranslateInstallError(error));
-                    progress?.Report((100, "Hotovo"));
+                    progress?.Report((100, "Done"));
                 }
             }
             finally
@@ -289,14 +289,14 @@ public static class DeviceService
     private static string TranslateInstallError(string error)
     {
         if (error.Contains("ApplicationVerificationFailed"))
-            return "iPhone odmítl podpis aplikace (ApplicationVerificationFailed). Je zařízení zaregistrované a certifikát platný? " + error;
+            return "The iPhone rejected the app's signature (ApplicationVerificationFailed). Is the device registered and the certificate valid? " + error;
         if (error.Contains("MismatchedApplicationIdentifierEntitlement"))
-            return "Na iPhonu je už stejná aplikace podepsaná jiným certifikátem. Smaž ji a zkus to znovu.";
+            return "The same app is already on the iPhone, signed with a different certificate. Delete it and try again.";
         if (error.Contains("maximum number of installed apps") || error.Contains("0xe8008021"))
-            return "Bezplatné Apple ID dovoluje jen 3 aktivní aplikace na zařízení. Odeber některou a zkus to znovu.";
+            return "A free Apple ID allows only 3 active apps per device. Remove one and try again.";
         if (error.Contains("DeviceOSVersionTooLow"))
-            return "Aplikace vyžaduje novější iOS. " + error;
-        return "Instalace selhala: " + error;
+            return "The app requires a newer iOS. " + error;
+        return "Installation failed: " + error;
     }
 
     public static Task<List<DeviceApp>> ListUserAppsAsync(IosDevice device) => Task.Run(async () =>
@@ -337,12 +337,12 @@ public static class DeviceService
             using var dev = Open(device.Udid, device.Network);
             using (Lockdown(dev)) { }
             if (lib.InstallationProxy.instproxy_client_start_service(dev, out var ip, Label) != InstallationProxyError.Success)
-                throw new UserException("Instalační služba nejde spustit.");
+                throw new UserException("Can't start the installation service.");
             using (ip)
             {
                 using var opts = lib.InstallationProxy.instproxy_client_options_new();
                 var err = lib.InstallationProxy.instproxy_uninstall(ip, bundleId, opts, null!, IntPtr.Zero);
-                if (err != InstallationProxyError.Success) throw new UserException($"Odinstalace selhala ({err}).");
+                if (err != InstallationProxyError.Success) throw new UserException($"Uninstall failed ({err}).");
             }
         }
         finally { DeviceLock.Release(); }

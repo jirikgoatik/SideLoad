@@ -14,15 +14,15 @@ enum IPA {
     static func read(_ url: URL) throws -> (IPAInfo, UIImage?) {
         let archive: Archive
         do { archive = try Archive(url: url, accessMode: .read) }
-        catch { throw UserError("Soubor není platné .ipa (zip).") }
+        catch { throw UserError("The file isn't a valid .ipa (zip).") }
 
         guard let infoEntry = archive.first(where: { e in
             let p = e.path.split(separator: "/")
             return p.count == 3 && p[0] == "Payload" && p[1].hasSuffix(".app") && p[2] == "Info.plist"
-        }) else { throw UserError("V .ipa chybí Payload/*.app/Info.plist.") }
+        }) else { throw UserError("The .ipa is missing Payload/*.app/Info.plist.") }
 
         let info = try Plist.dict(extract(archive, infoEntry))
-        guard let bundleId = info.str("CFBundleIdentifier") else { throw UserError("Info.plist nemá CFBundleIdentifier.") }
+        guard let bundleId = info.str("CFBundleIdentifier") else { throw UserError("Info.plist has no CFBundleIdentifier.") }
         let name = info.str("CFBundleDisplayName") ?? info.str("CFBundleName") ?? bundleId
         let parsed = IPAInfo(name: name, bundleId: bundleId,
                              version: info.str("CFBundleShortVersionString") ?? info.str("CFBundleVersion") ?? "",
@@ -64,7 +64,7 @@ enum IPA {
         try FileManager.default.unzipItem(at: ipa, to: dir)
         let payload = dir.appendingPathComponent("Payload")
         guard let app = try FileManager.default.contentsOfDirectory(at: payload, includingPropertiesForKeys: nil)
-            .first(where: { $0.pathExtension == "app" }) else { throw UserError("V .ipa chybí aplikace (.app).") }
+            .first(where: { $0.pathExtension == "app" }) else { throw UserError("The .ipa contains no app (.app).") }
         return app
     }
 

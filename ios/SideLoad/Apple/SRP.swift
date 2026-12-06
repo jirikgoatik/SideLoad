@@ -33,11 +33,11 @@ final class SRPClient {
     func processChallenge(salt: Data, B bData: Data, passwordKey: Data) throws -> Data {
         let N = Self.N, g = Self.g
         let B = BigUInt(bData)
-        guard B % N != 0 else { throw UserError("Neplatná odpověď serveru (B).") }
+        guard B % N != 0 else { throw UserError("Invalid server response (B).") }
 
         let k = BigUInt(Crypto.sha256(Self.bytes(N), Self.pad(g)))
         let u = BigUInt(Crypto.sha256(Self.pad(A), Self.pad(B)))
-        guard u != 0 else { throw UserError("Neplatná odpověď serveru (u).") }
+        guard u != 0 else { throw UserError("Invalid server response (u).") }
         let x = BigUInt(Crypto.sha256(salt, Crypto.sha256(":".utf8Data, passwordKey)))
 
         let kgx = (k * g.power(x, modulus: N)) % N
@@ -60,7 +60,7 @@ final class SRPClient {
     }
 
     func decryptCBC(_ data: Data) throws -> Data {
-        guard let K = sessionKey else { throw UserError("SRP není dokončené.") }
+        guard let K = sessionKey else { throw UserError("SRP isn't finished.") }
         let key = Crypto.hmacSHA256(key: K, "extra data key:".utf8Data)
         let iv = Crypto.hmacSHA256(key: K, "extra data iv:".utf8Data).prefix(16)
         return try Crypto.aesCBCDecrypt(data, key: key, iv: Data(iv))

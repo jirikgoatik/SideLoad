@@ -82,7 +82,7 @@ final class DeviceLink {
                                         }, pinBox.toOpaque(), &adapter, &handshake)
             }
         }
-        try check(err, hint: "Zapni LocalDevVPN a zkus to znovu.")
+        try check(err, hint: "Turn on LocalDevVPN and try again.")
         defer { rsd_handshake_free(handshake); adapter_free(adapter) }
 
         // the pairing file may have been created or updated by pair-setup: keep it
@@ -104,7 +104,7 @@ final class DeviceLink {
 
     private func withLockdown(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
         guard let data = try? Data(contentsOf: PairingStore.url) else {
-            throw UserError("Chybí pairing soubor. Nainstaluj SideLoad do iPhonu z počítače, ten ho přidá.")
+            throw UserError("Pairing file missing. Install SideLoad to this iPhone from a computer, which adds it.")
         }
         var pf: OpaquePointer?
         try data.withUnsafeBytes { try check(idevice_pairing_file_from_bytes($0.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &pf)) }
@@ -113,7 +113,7 @@ final class DeviceLink {
         let err = withUnsafePointer(to: &addr) { p in
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) { idevice_tcp_provider_new($0, pf, "SideLoad", &provider) }
         }
-        try check(err, hint: "Zapni LocalDevVPN a zkus to znovu.")
+        try check(err, hint: "Turn on LocalDevVPN and try again.")
         defer { idevice_provider_free(provider) }
 
         // keep the lockdown session alive while we work
@@ -169,10 +169,10 @@ final class DeviceLink {
 /// Throws the library's error as a readable message (and frees it).
 func check(_ err: UnsafeMutablePointer<IdeviceFfiError>?, hint: String? = nil) throws {
     guard let err else { return }
-    let message = err.pointee.message.map { String(cString: $0) } ?? "chyba \(err.pointee.code)"
+    let message = err.pointee.message.map { String(cString: $0) } ?? "error \(err.pointee.code)"
     let code = err.pointee.code
     idevice_error_free(err)
-    throw UserError("Spojení s iPhonem: \(message) (\(code))" + (hint.map { " \($0)" } ?? ""))
+    throw UserError("iPhone connection: \(message) (\(code))" + (hint.map { " \($0)" } ?? ""))
 }
 
 private final class ProgressBox {

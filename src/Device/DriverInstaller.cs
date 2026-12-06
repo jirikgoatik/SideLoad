@@ -56,22 +56,22 @@ public static class DriverInstaller
             if (!File.Exists(setup) || !IsSignedByApple(setup))
                 await DownloadAsync(setup, progress, ct);
 
-            progress?.Report((80, "Ověřuji podpis Applu…"));
+            progress?.Report((80, "Verifying Apple's signature…"));
             if (!IsSignedByApple(setup))
-                throw new UserException("Stažený instalátor nemá platný podpis Apple Inc. Instalace zastavena.");
+                throw new UserException("The downloaded installer has no valid Apple Inc. signature. Installation stopped.");
 
             // 2) extract only — nothing gets installed by this step
-            progress?.Report((84, "Vybaluji ovladač…"));
+            progress?.Report((84, "Extracting driver…"));
             if (Directory.Exists(extracted)) Directory.Delete(extracted, true);
             Directory.CreateDirectory(extracted);
             var (code, _) = await Zsign.RunAsync(setup, new[] { "/extract", extracted }, ct);
             var msi = Directory.EnumerateFiles(extracted, "AppleMobileDeviceSupport64.msi", SearchOption.AllDirectories).FirstOrDefault()
-                      ?? throw new UserException($"V instalátoru Applu jsem nenašel AppleMobileDeviceSupport64.msi (kód {code}).");
+                      ?? throw new UserException($"AppleMobileDeviceSupport64.msi not found in Apple's installer (code {code}).");
             if (!IsSignedByApple(msi))
-                throw new UserException("Balíček ovladače nemá platný podpis Apple Inc. Instalace zastavena.");
+                throw new UserException("The driver package has no valid Apple Inc. signature. Installation stopped.");
 
             // 3) install the MSI (Windows asks for administrator rights)
-            progress?.Report((90, "Instaluji ovladač – potvrď dotaz Windows na oprávnění…"));
+            progress?.Report((90, "Installing driver – confirm the Windows permission prompt…"));
             var psi = new ProcessStartInfo("msiexec.exe")
             {
                 UseShellExecute = true,
@@ -82,17 +82,17 @@ public static class DriverInstaller
             try { p = Process.Start(psi); }
             catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
-                throw new OperationCanceledException("Oprávnění správce nebylo uděleno.");
+                throw new OperationCanceledException("Administrator permission was not granted.");
             }
-            if (p == null) throw new UserException("Instalátor ovladače nejde spustit.");
+            if (p == null) throw new UserException("Can't start the driver installer.");
             await p.WaitForExitAsync(ct);
             if (p.ExitCode is not (0 or 3010 or 1641))
-                throw new UserException($"Instalace ovladače skončila s kódem {p.ExitCode}." + (p.ExitCode == 1602 ? " (zrušeno)" : ""));
+                throw new UserException($"Driver installation ended with code {p.ExitCode}." + (p.ExitCode == 1602 ? " (cancelled)" : ""));
 
-            progress?.Report((97, "Spouštím službu…"));
+            progress?.Report((97, "Starting service…"));
             await StartServiceAsync(ct);
-            progress?.Report((100, "Ovladač nainstalován"));
-            Log.Write("Ovladač iPhonu (Apple Mobile Device Support) nainstalován." + (p.ExitCode != 0 ? " Windows doporučuje restart." : ""));
+            progress?.Report((100, "Driver installed"));
+            Log.Write("iPhone driver (Apple Mobile Device Support) installed." + (p.ExitCode != 0 ? " Windows recommends a restart." : ""));
         }
         finally
         {
@@ -103,12 +103,12 @@ public static class DriverInstaller
 
     private static async Task DownloadAsync(string target, IProgress<(int percent, string status)>? progress, CancellationToken ct)
     {
-        Log.Write("Stahuji instalátor Applu kvůli ovladači iPhonu…");
+        Log.Write("Downloading Apple's installer for the iPhone driver…");
         using var resp = await Apple.Http.Client.GetAsync(AppleDownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
         var host = resp.RequestMessage?.RequestUri?.Host ?? "";
         if (!host.EndsWith(".apple.com", StringComparison.OrdinalIgnoreCase))
-            throw new UserException($"Stahování přesměrováno mimo apple.com ({host}). Zastaveno.");
-        if (!resp.IsSuccessStatusCode) throw new UserException($"Stažení od Applu selhalo ({(int)resp.StatusCode}).");
+            throw new UserException($"Download redirected outside apple.com ({host}). Stopped.");
+        if (!resp.IsSuccessStatusCode) throw new UserException($"Download from Apple failed ({(int)resp.StatusCode}).");
 
         long total = resp.Content.Headers.ContentLength ?? 0;
         var tmp = target + ".part";
@@ -126,7 +126,7 @@ public static class DriverInstaller
                 if (total > 0 && sw.ElapsedMilliseconds > 200)
                 {
                     sw.Restart();
-                    progress?.Report(((int)(done * 78 / total), $"Stahuji od Applu… {done / 1048576.0:0} / {total / 1048576.0:0} MB"));
+                    progress?.Report(((int)(done * 78 / total), $"Downloading from Apple… {done / 1048576.0:0} / {total / 1048576.0:0} MB"));
                 }
             }
         }

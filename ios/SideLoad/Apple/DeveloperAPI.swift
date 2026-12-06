@@ -50,7 +50,7 @@ final class DeveloperAPI {
     func submitCSR(team: String, csrPEM: String, machineName: String) async throws -> (id: String, serial: String) {
         let r = try await send("ios/submitDevelopmentCSR.action", team: team,
                                ["csrContent": csrPEM, "machineId": UUID().uuidString, "machineName": machineName])
-        guard let req = r.dict("certRequest") else { throw UserError("Apple nevrátil vytvořený certifikát.") }
+        guard let req = r.dict("certRequest") else { throw UserError("Apple didn't return the created certificate.") }
         return (req.str("certificateId") ?? "", req.str("serialNum") ?? req.str("serialNumber") ?? "")
     }
 
@@ -66,13 +66,13 @@ final class DeveloperAPI {
 
     func addAppID(team: String, identifier: String, name: String) async throws -> AppID {
         let r = try await send("ios/addAppId.action", team: team, ["identifier": identifier, "name": name])
-        guard let a = r.dict("appId") else { throw UserError("Apple nevrátil vytvořené App ID.") }
+        guard let a = r.dict("appId") else { throw UserError("Apple didn't return the created App ID.") }
         return AppID(id: a.str("appIdId") ?? "", identifier: a.str("identifier") ?? identifier, name: a.str("name") ?? name)
     }
 
     func downloadProfile(team: String, appIdId: String) async throws -> Data {
         let r = try await send("ios/downloadTeamProvisioningProfile.action", team: team, ["appIdId": appIdId])
-        guard let p = r.dict("provisioningProfile")?.data("encodedProfile") else { throw UserError("Apple nevrátil provisioning profil.") }
+        guard let p = r.dict("provisioningProfile")?.data("encodedProfile") else { throw UserError("Apple didn't return a provisioning profile.") }
         return p
     }
 
@@ -96,11 +96,11 @@ final class DeveloperAPI {
 
         let (data, resp) = try await HTTP.session.data(for: r)
         guard let dict = try? Plist.dict(data) else {
-            throw UserError("Apple Developer API (\(action)) vrátilo \((resp as? HTTPURLResponse)?.statusCode ?? 0).")
+            throw UserError("Apple Developer API (\(action)) returned \((resp as? HTTPURLResponse)?.statusCode ?? 0).")
         }
         let code = dict.int("resultCode") ?? 0
         if code != 0 {
-            throw DeveloperAPIError(code: code, text: dict.str("userString") ?? dict.str("resultString") ?? "neznámá chyba", action: action)
+            throw DeveloperAPIError(code: code, text: dict.str("userString") ?? dict.str("resultString") ?? "unknown error", action: action)
         }
         return dict
     }

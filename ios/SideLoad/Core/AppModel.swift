@@ -67,7 +67,7 @@ final class AppModel: ObservableObject {
         }
         settings.save()
         UserDefaults.standard.set(b.created.timeIntervalSince1970, forKey: "bootstrap.created")
-        Log.write("Převzato nastavení z počítače \(b.pcName).")
+        Log.write("Took over settings from computer \(b.pcName).")
     }
 
     private func configurePC() async {
@@ -87,12 +87,12 @@ final class AppModel: ObservableObject {
     // MARK: account
 
     func signIn(appleId: String, password: String, remember: Bool) {
-        run("Přihlašuji…") { model, _ in
+        run("Signing in…") { model, _ in
             let s = try await model.gsa().signIn(appleId: appleId, password: password, prompt: model.promptTwoFactor)
             let api = DeveloperAPI(anisette: model.anisette, session: s)
             let teams = try await api.listTeams()
             guard let team = teams.first(where: { $0.id == model.settings.teamId }) ?? teams.first else {
-                throw UserError("Tvé Apple ID nemá žádný vývojářský tým.")
+                throw UserError("Your Apple ID has no developer team.")
             }
             model.session = s
             model.settings.appleId = appleId
@@ -100,7 +100,7 @@ final class AppModel: ObservableObject {
             model.settings.teamName = team.name
             model.settings.save()
             Keychain.setString(remember ? password : nil, for: "apple.password")
-            Log.write("Tým: \(team.name) (\(team.id)).")
+            Log.write("Team: \(team.name) (\(team.id)).")
         }
     }
 
@@ -114,7 +114,7 @@ final class AppModel: ObservableObject {
     private func ensureSession() async throws -> AppleSession {
         if let s = session, s.expires > Date().addingTimeInterval(60) { return s }
         guard !settings.appleId.isEmpty, let pw = Keychain.string("apple.password") else {
-            throw UserError("Přihlas se Apple ID (ťukni na avatar vpravo nahoře).")
+            throw UserError("Sign in with your Apple ID (tap the avatar in the top right).")
         }
         let s = try await gsa().signIn(appleId: settings.appleId, password: pw, prompt: promptTwoFactor)
         session = s
@@ -150,37 +150,37 @@ final class AppModel: ObservableObject {
     // MARK: install / refresh on the iPhone
 
     func install(ipa url: URL) {
-        run("Instaluji…") { model, progress in
+        run("Installing…") { model, progress in
             try await model.installCore(ipa: url, progress: progress)
         }
     }
 
     func refresh(_ app: InstalledApp) {
-        run("Obnovuji \(app.name)…") { model, progress in
+        run("Refreshing \(app.name)…") { model, progress in
             try await model.installCore(ipa: app.ipaURL, progress: progress, existing: app)
         }
     }
 
     func refreshAll() {
         let due = apps.filter { $0.remaining < Double(settings.refreshDaysBefore) * 86400 }
-        guard !due.isEmpty else { alert = "Všechny aplikace jsou platné ještě aspoň \(settings.refreshDaysBefore) dny."; return }
-        run("Obnovuji \(due.count) aplikace…") { model, progress in
+        guard !due.isEmpty else { alert = "All apps are valid for at least \(settings.refreshDaysBefore) more days."; return }
+        run("Refreshing \(due.count) apps…") { model, progress in
             for app in due { try await model.installCore(ipa: app.ipaURL, progress: progress, existing: app) }
         }
     }
 
     /// SideLoad itself: packs its own bundle (with the PC's config inside) and re-signs it.
     func refreshSelf() {
-        run("Obnovuji SideLoad…") { model, progress in
+        run("Refreshing SideLoad…") { model, progress in
             let ipa = Paths.ipas.appendingPathComponent("SideLoad-self.ipa")
-            progress(0.02, "Balím SideLoad…")
+            progress(0.02, "Packing SideLoad…")
             try await Task.detached { try IPA.packSelf(to: ipa) }.value
             try await model.installCore(ipa: ipa, progress: progress, keepBundleId: Bundle.main.bundleIdentifier)
         }
     }
 
     func remove(_ app: InstalledApp) {
-        run("Odinstalovávám \(app.name)…") { model, _ in
+        run("Uninstalling \(app.name)…") { model, _ in
             try await model.deviceLink().uninstall(bundleId: app.bundleId)
             model.apps.removeAll { $0.id == app.id }
             InstalledApp.saveAll(model.apps)
@@ -196,9 +196,9 @@ final class AppModel: ObservableObject {
 
     private func installCore(ipa source: URL, progress: @escaping (Double, String) -> Void,
                              existing: InstalledApp? = nil, keepBundleId: String? = nil) async throws {
-        progress(0.03, "Čtu .ipa…")
+        progress(0.03, "Reading .ipa…")
         let (info, icon) = try IPA.read(source)
-        guard !udid.isEmpty else { throw UserError("Neznám UDID tohoto iPhonu. Nainstaluj SideLoad jednou z počítače.") }
+        guard !udid.isEmpty else { throw UserError("This iPhone's UDID is unknown. Install SideLoad from a computer once.") }
 
         // keep an unsigned copy for later refreshes
         let stored = existing?.ipaURL ?? Paths.ipas.appendingPathComponent("\(Self.safe(info.bundleId)).ipa")
@@ -207,21 +207,21 @@ final class AppModel: ObservableObject {
             try FileManager.default.copyItem(at: source, to: stored)
         }
 
-        progress(0.06, "Přihlašuji Apple ID…")
+        progress(0.06, "Signing in to Apple ID…")
         let s = try await ensureSession()
         let api = DeveloperAPI(anisette: anisette, session: s)
-        guard let team = settings.teamId else { throw UserError("Není vybraný tým. Přihlas se znovu.") }
+        guard let team = settings.teamId else { throw UserError("No team selected. Sign in again.") }
 
-        progress(0.12, "Registruji zařízení…")
+        progress(0.12, "Registering device…")
         let devices = try await api.listDevices(team: team)
         if !devices.contains(where: { $0.udid.caseInsensitiveCompare(udid) == .orderedSame }) {
             try await api.registerDevice(team: team, udid: udid, name: deviceName)
         }
 
-        progress(0.18, "Připravuji certifikát…")
+        progress(0.18, "Preparing certificate…")
         let (p12, p12Password, certExpires) = try await ensureCertificate(api: api, team: team)
 
-        progress(0.24, "Připravuji App ID a profil…")
+        progress(0.24, "Preparing App ID and profile…")
         let original = existing?.originalBundleId ?? info.bundleId
         let bundleId = keepBundleId ?? (original.hasSuffix(".\(team)") ? original : "\(original).\(team)")
         let ids = try await api.listAppIDs(team: team)
@@ -229,13 +229,13 @@ final class AppModel: ObservableObject {
         if appId == nil {
             do { appId = try await api.addAppID(team: team, identifier: bundleId, name: Self.appIdName(info.name)) }
             catch let e as DeveloperAPIError {
-                throw UserError("App ID nejde vytvořit: \(e.text). Bezplatné Apple ID dovoluje 10 App ID za 7 dní.")
+                throw UserError("Can't create App ID: \(e.text). A free Apple ID allows 10 App IDs per 7 days.")
             }
         }
         let profileData = try await api.downloadProfile(team: team, appIdId: appId!.id)
         let profile = try ProvisioningProfile(profileData)
 
-        progress(0.32, "Podepisuji…")
+        progress(0.32, "Signing…")
         let work = Paths.temp.appendingPathComponent("sign-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: work) }
         let signed = work.appendingPathComponent("signed.ipa")
@@ -247,9 +247,9 @@ final class AppModel: ObservableObject {
             try IPA.pack(app: app, to: signed)
         }.value
 
-        progress(0.45, "Instaluji do iPhonu…")
+        progress(0.45, "Installing to iPhone…")
         try await deviceLink().install(ipa: signed) { p in
-            Task { @MainActor in progress(0.45 + p * 0.55, p < 0.5 ? "Nahrávám…" : "Instaluji…") }
+            Task { @MainActor in progress(0.45 + p * 0.55, p < 0.5 ? "Uploading…" : "Installing…") }
         }
 
         var iconFile: String?
@@ -265,7 +265,7 @@ final class AppModel: ObservableObject {
         if keepBundleId == nil { apps.append(record) }
         InstalledApp.saveAll(apps)
         pcApps.removeAll { $0.bundleId == bundleId }
-        Log.write("✔ \(info.name) nainstalováno, platí do \(expires.formatted(date: .abbreviated, time: .shortened)).")
+        Log.write("✔ \(info.name) installed, valid until \(expires.formatted(date: .abbreviated, time: .shortened)).")
     }
 
     // MARK: certificate (shared with the PC)
@@ -285,12 +285,12 @@ final class AppModel: ObservableObject {
                 settings.certificate = r
                 Keychain.set(fromPC.keyDER, for: "cert.\(team)")
                 settings.save()
-                Log.write("Převzat certifikát z počítače.")
+                Log.write("Took over the certificate from the computer.")
             }
         }
         if !valid(settings.certificate) { try await createCertificate(api: api, team: team, existing: certs) }
 
-        guard let rec = settings.certificate, let key = Keychain.get("cert.\(team)") else { throw UserError("Certifikát chybí.") }
+        guard let rec = settings.certificate, let key = Keychain.get("cert.\(team)") else { throw UserError("Certificate missing.") }
         let password = "sideload"
         let p12 = Paths.support.appendingPathComponent("signing.p12")
         try PKCS12Builder.make(certDER: rec.certDER, keyPKCS1: key, password: password).write(to: p12, options: .atomic)
@@ -309,12 +309,12 @@ final class AppModel: ObservableObject {
         }
         let list = try await api.listCertificates(team: team)
         guard let cert = list.first(where: { Self.sameSerial($0.serialNumber, created.serial) || $0.id == created.id }),
-              let der = cert.content else { throw UserError("Nový certifikát se nepodařilo stáhnout.") }
+              let der = cert.content else { throw UserError("Couldn't download the new certificate.") }
         let expires = CertificateFactory.notAfter(der) ?? Date().addingTimeInterval(365 * 86400)
         settings.certificate = CertificateRecord(teamId: team, certificateId: cert.id, serialNumber: cert.serialNumber, certDER: der, expires: expires)
         Keychain.set(key, for: "cert.\(team)")
         settings.save()
-        Log.write("Vytvořen nový certifikát.")
+        Log.write("Created a new certificate.")
         // keep the PC in sync, otherwise its next install would replace ours again
         try? await pc.share(certificate: PCCertificate(teamId: team, certificateId: cert.id, serial: cert.serialNumber,
                                                        certDER: der, keyDER: key, expires: expires))
@@ -323,8 +323,8 @@ final class AppModel: ObservableObject {
     // MARK: through the PC
 
     func refreshViaPC(bundleId: String, name: String) {
-        run("Počítač obnovuje \(name)…") { model, progress in
-            progress(0.1, "Počítač podepisuje a instaluje…")
+        run("Computer is refreshing \(name)…") { model, progress in
+            progress(0.1, "Computer is signing and installing…")
             let expires = try await model.pc.refresh(bundleId: bundleId, udid: model.udid)
             if let i = model.apps.firstIndex(where: { $0.bundleId == bundleId }), let expires {
                 model.apps[i].expires = expires
@@ -335,8 +335,8 @@ final class AppModel: ObservableObject {
     }
 
     func installViaPC(ipa url: URL) {
-        run("Počítač instaluje…") { model, progress in
-            progress(0.1, "Posílám .ipa do počítače…")
+        run("Computer is installing…") { model, progress in
+            progress(0.1, "Sending .ipa to computer…")
             try await model.pc.install(ipa: url, udid: model.udid)
             await model.refreshPCState()
         }
@@ -344,8 +344,8 @@ final class AppModel: ObservableObject {
 
     /// Takes over an app the PC installed, so this iPhone can refresh it alone from now on.
     func adopt(_ p: PCApp) {
-        run("Přebírám \(p.name)…") { model, progress in
-            progress(0.05, "Stahuji .ipa z počítače…")
+        run("Taking over \(p.name)…") { model, progress in
+            progress(0.05, "Downloading .ipa from computer…")
             let dest = Paths.ipas.appendingPathComponent("\(Self.safe(p.originalBundleId)).ipa")
             try await model.pc.downloadIPA(bundleId: p.bundleId, udid: model.udid, to: dest)
             let (info, icon) = try IPA.read(dest)
@@ -375,12 +375,12 @@ final class AppModel: ObservableObject {
             }
             do {
                 try await body(self, progress)
-                activity = Activity(title: "Hotovo", progress: 1, state: .done)
+                activity = Activity(title: "Done", progress: 1, state: .done)
             } catch is CancellationError {
-                activity = Activity(title: "Zrušeno", progress: 0, state: .cancelled)
+                activity = Activity(title: "Cancelled", progress: 0, state: .cancelled)
             } catch {
                 let msg = error.localizedDescription
-                Log.write("Chyba: \(msg)")
+                Log.write("Error: \(msg)")
                 activity = Activity(title: msg, progress: 0, state: .failed)
             }
             try? await Task.sleep(nanoseconds: 4_000_000_000)

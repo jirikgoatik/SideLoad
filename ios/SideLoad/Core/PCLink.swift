@@ -112,9 +112,9 @@ actor PCLink {
 
     private func call(_ method: String, _ path: String, _ query: [String: String], body: Data? = nil,
                       contentType: String = "application/octet-stream") async throws -> Data {
-        guard let info, let token else { throw UserError("SideLoad v počítači není propojený.") }
+        guard let info, let token else { throw UserError("Not linked to SideLoad on a computer.") }
         if activeHost == nil, await probe() == nil {
-            throw UserError("Počítač \(info.name) není dostupný. Zapni na něm SideLoad a buď ve stejné Wi-Fi.")
+            throw UserError("Computer \(info.name) isn't reachable. Open SideLoad on it and stay on the same Wi-Fi.")
         }
         var comps = URLComponents(string: "http://\(activeHost!):\(info.port)/api/\(path)")!
         comps.queryItems = query.map { URLQueryItem(name: $0, value: $1) }
@@ -129,7 +129,7 @@ actor PCLink {
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
-            throw UserError(msg ?? "Počítač odpověděl chybou \(status).")
+            throw UserError(msg ?? "Computer answered with error \(status).")
         }
         return data
     }

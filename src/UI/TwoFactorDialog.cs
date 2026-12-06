@@ -12,7 +12,7 @@ public sealed class TwoFactorDialog : Window
 
     public TwoFactorDialog(string message)
     {
-        Title = "Ověření ve dvou krocích";
+        Title = "Two-factor authentication";
         Width = 420;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
@@ -21,7 +21,7 @@ public sealed class TwoFactorDialog : Window
         SetResourceReference(ForegroundProperty, "Text");
 
         var panel = new StackPanel { Margin = new Thickness(24) };
-        panel.Children.Add(new TextBlock { Text = "Ověřovací kód", FontSize = 18, FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(new TextBlock { Text = "Verification code", FontSize = 18, FontWeight = FontWeights.SemiBold });
         panel.Children.Add(new TextBlock
         {
             Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 14),
@@ -33,9 +33,9 @@ public sealed class TwoFactorDialog : Window
         panel.Children.Add(_box);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
-        var ok = new Button { Content = "Ověřit", MinWidth = 100, IsDefault = true };
+        var ok = new Button { Content = "Verify", MinWidth = 100, IsDefault = true };
         ok.Click += (_, _) => { if (Code.Length == 6) DialogResult = true; };
-        var cancel = new Button { Content = "Zrušit", Style = (Style)FindResource("Secondary"), Margin = new Thickness(10, 0, 0, 0), IsCancel = true };
+        var cancel = new Button { Content = "Cancel", Style = (Style)FindResource("Secondary"), Margin = new Thickness(10, 0, 0, 0), IsCancel = true };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
         panel.Children.Add(buttons);

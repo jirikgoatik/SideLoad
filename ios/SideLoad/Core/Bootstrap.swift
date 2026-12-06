@@ -35,7 +35,7 @@ struct Bootstrap {
             certificateId: d.str("CertificateID"),
             certificateSerial: d.str("CertificateSerial"),
             pairingFile: d.data("PairingFile"),
-            pcName: d.str("PCName") ?? "Počítač",
+            pcName: d.str("PCName") ?? "Computer",
             pcHosts: d.arr("PCHosts")?.compactMap { $0 as? String } ?? [],
             pcPort: d.int("PCPort") ?? 51888,
             pcToken: d.str("PCToken") ?? "")

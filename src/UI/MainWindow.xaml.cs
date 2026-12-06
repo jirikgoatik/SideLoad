@@ -61,7 +61,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
                 _companion = new CompanionServer(this);
                 _companion.Start();
             }
-            Log.Write($"SideLoad spuštěn. Data: {AppPaths.Data}");
+            Log.Write($"SideLoad started. Data: {AppPaths.Data}");
             await PollDevicesAsync();
         };
     }
@@ -222,10 +222,10 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
                 DeviceDot.Fill = DeviceRailDot.Fill = (Brush)FindResource("Bad");
                 bool serviceInstalled = DriverInstaller.IsServiceInstalled();
                 DeviceHint.Text = serviceInstalled
-                    ? "Služba Apple Mobile Device neběží. Restartuj PC nebo ji spusť ve Službách."
+                    ? "The Apple Mobile Device service isn't running. Restart the PC or start it in Services."
                     : DriverInstaller.IsStoreAppleDevicesInstalled()
-                        ? "Spusť aplikaci Apple Devices, nebo ji odinstaluj a nainstaluj jen ovladač."
-                        : "Chybí ovladač iPhonu.";
+                        ? "Open the Apple Devices app, or uninstall it and install just the driver."
+                        : "iPhone driver missing.";
                 DriverButton.Visibility = serviceInstalled ? Visibility.Collapsed : Visibility.Visible;
                 return;
             }
@@ -241,7 +241,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
                 if (newDevice && list.Count > 0) _ = AutoRefreshAsync();
             }
             DeviceDot.Fill = DeviceRailDot.Fill = (Brush)FindResource(list.Count > 0 ? "Good" : "Warn");
-            DeviceHint.Text = list.Count > 0 ? (SelectedDevice?.Model ?? "") : "Připoj iPhone kabelem a odemkni ho.";
+            DeviceHint.Text = list.Count > 0 ? (SelectedDevice?.Model ?? "") : "Connect the iPhone with a cable and unlock it.";
         }
         catch (Exception ex)
         {
@@ -258,21 +258,21 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         if (DriverInstaller.IsStoreAppleDevicesInstalled())
         {
             var r = MessageBox.Show(this,
-                "Máš nainstalovanou aplikaci Apple Devices nebo iTunes z Microsoft Store. Ta má vlastní ovladač, který se se samostatným ovladačem může přít.\n\n" +
-                "Doporučuji ji nejdřív odinstalovat (Nastavení → Aplikace). Pokračovat přesto?",
+                "You have Apple Devices or iTunes from the Microsoft Store installed. It has its own driver, which can conflict with the standalone driver.\n\n" +
+                "It's best to uninstall it first (Settings → Apps). Continue anyway?",
                 "SideLoad", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (r != MessageBoxResult.Yes) return;
         }
         long? size = null;
         try { size = await DriverInstaller.GetDownloadSizeAsync(CancellationToken.None); } catch { }
-        var sizeText = size is > 0 ? $"{size.Value / 1048576.0:0} MB" : "asi 200 MB";
+        var sizeText = size is > 0 ? $"{size.Value / 1048576.0:0} MB" : "about 200 MB";
         var ok = MessageBox.Show(this,
-            $"SideLoad stáhne oficiální instalátor iTunes z apple.com ({sizeText}), ověří podpis Apple Inc. a vybalí z něj jen balíček ovladače " +
-            "„Apple Mobile Device Support“. iTunes ani Apple Devices se instalovat nebudou.\n\n" +
-            "Windows se zeptá na oprávnění správce. Instalátor se po dokončení smaže. Pokračovat?",
-            "Ovladač iPhonu", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            $"SideLoad will download the official iTunes installer from apple.com ({sizeText}), verify its Apple Inc. signature and extract only the driver package " +
+            "“Apple Mobile Device Support”. Neither iTunes nor Apple Devices will be installed.\n\n" +
+            "Windows will ask for administrator permission. The installer is deleted afterwards. Continue?",
+            "iPhone driver", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (ok != MessageBoxResult.Yes) return;
-        await RunBusyAsync("Instaluji ovladač iPhonu…", (p, ct) => DriverInstaller.InstallAsync(p, ct));
+        await RunBusyAsync("Installing iPhone driver…", (p, ct) => DriverInstaller.InstallAsync(p, ct));
         await PollDevicesAsync();
     }
 
@@ -327,7 +327,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
 
     private void PickIpa()
     {
-        var dlg = new OpenFileDialog { Filter = "Aplikace pro iOS (*.ipa)|*.ipa", Title = "Vyber .ipa" };
+        var dlg = new OpenFileDialog { Filter = "iOS apps (*.ipa)|*.ipa", Title = "Choose an .ipa" };
         if (dlg.ShowDialog(this) == true) SelectIpa(dlg.FileName);
     }
 
@@ -339,13 +339,13 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
             _selectedIpa = path;
             SelName.Text = info.Name;
             SelLetter.Text = info.Name.Length > 0 ? info.Name[..1].ToUpperInvariant() : "?";
-            SelMeta.Text = $"Verze {info.Version}  ·  {info.BundleId}  ·  {new FileInfo(path).Length / 1048576.0:0.0} MB"
+            SelMeta.Text = $"Version {info.Version}  ·  {info.BundleId}  ·  {new FileInfo(path).Length / 1048576.0:0.0} MB"
                            + (info.MinimumOs != null ? $"  ·  iOS {info.MinimumOs}+" : "");
             SelIcon.Source = null;
             try { SelIcon.Source = IpaIcon.Load(path); } catch { }
             SelSigner.Text = _svc.Settings.Mode == SigningMode.AppleId
-                ? (string.IsNullOrEmpty(_svc.Settings.AppleId) ? "Před instalací se přihlas v záložce Účet." : $"Podepíše se účtem {_svc.Settings.AppleId}")
-                : "Podepíše se vlastním certifikátem";
+                ? (string.IsNullOrEmpty(_svc.Settings.AppleId) ? "Sign in on the Account page before installing." : $"Will be signed with {_svc.Settings.AppleId}")
+                : "Will be signed with your own certificate";
             if (!Theme.ReduceMotion)
             {
                 var t = new TranslateTransform();
@@ -366,7 +366,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
     private void UpdateInstallButton()
     {
         InstallButton.IsEnabled = !_busy && _selectedIpa != null && SelectedDevice != null;
-        InstallButtonText.Text = SelectedDevice != null ? $"Nainstalovat do {SelectedDevice.Name}" : "Připoj iPhone";
+        InstallButtonText.Text = SelectedDevice != null ? $"Install to {SelectedDevice.Name}" : "Connect iPhone";
     }
 
     private async void InstallButton_Click(object sender, RoutedEventArgs e)
@@ -374,7 +374,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         if (_selectedIpa == null || SelectedDevice == null) return;
         var ipa = _selectedIpa;
         var device = SelectedDevice;
-        await RunBusyAsync("Instaluji…", (progress, ct) => _svc.InstallAsync(ipa, device, this, progress, ct));
+        await RunBusyAsync("Installing…", (progress, ct) => _svc.InstallAsync(ipa, device, this, progress, ct));
     }
 
     // ================= my apps =================
@@ -391,21 +391,21 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
             get
             {
                 var r = App.Remaining;
-                if (r <= TimeSpan.Zero) return "Vypršelo";
+                if (r <= TimeSpan.Zero) return "Expired";
                 if (r.TotalDays >= 1) return $"{(int)r.TotalDays} d {r.Hours} h";
                 return $"{r.Hours} h {r.Minutes} min";
             }
         }
-        public string ExpiryDate => App.Remaining <= TimeSpan.Zero ? "Obnov ji, jinak se nespustí" : $"do {App.ExpiresUtc.ToLocalTime():d. M. HH:mm}";
-        public string Meta => $"{App.BundleId}  ·  {App.DeviceName}" + (App.Mode == SigningMode.CustomCertificate ? "  ·  vlastní certifikát" : "");
+        public string ExpiryDate => App.Remaining <= TimeSpan.Zero ? "Refresh it, or it won't open" : $"until {App.ExpiresUtc.ToLocalTime():d. M. HH:mm}";
+        public string Meta => $"{App.BundleId}  ·  {App.DeviceName}" + (App.Mode == SigningMode.CustomCertificate ? "  ·  own certificate" : "");
         public string Expiry
         {
             get
             {
                 var r = App.Remaining;
-                if (r <= TimeSpan.Zero) return "Platnost vypršela – aplikace se nespustí. Obnov ji.";
-                if (r.TotalDays >= 1) return $"Platí ještě {(int)r.TotalDays} d {r.Hours} h  (do {App.ExpiresUtc.ToLocalTime():d.M. HH:mm})";
-                return $"Platí ještě {r.Hours} h {r.Minutes} min";
+                if (r <= TimeSpan.Zero) return "Expired – the app won't open. Refresh it.";
+                if (r.TotalDays >= 1) return $"Valid for {(int)r.TotalDays} d {r.Hours} h  (until {App.ExpiresUtc.ToLocalTime():d.M. HH:mm})";
+                return $"Valid for {r.Hours} h {r.Minutes} min";
             }
         }
         public Brush ExpiryBrush => App.Remaining.TotalDays switch
@@ -433,10 +433,10 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         var device = DeviceFor(row.App);
         if (device == null)
         {
-            MessageBox.Show(this, $"Připoj zařízení „{row.App.DeviceName}“, na kterém je {row.App.Name} nainstalovaná.", "SideLoad");
+            MessageBox.Show(this, $"Connect “{row.App.DeviceName}”, the device {row.App.Name} is installed on.", "SideLoad");
             return;
         }
-        await RunBusyAsync($"Obnovuji {row.App.Name}…", (p, ct) => _svc.RefreshAsync(row.App, device, this, p, ct));
+        await RunBusyAsync($"Refreshing {row.App.Name}…", (p, ct) => _svc.RefreshAsync(row.App, device, this, p, ct));
     }
 
     private async void RefreshAll_Click(object sender, RoutedEventArgs e)
@@ -444,10 +444,10 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         var apps = _svc.Apps.Where(a => DeviceFor(a) != null).ToList();
         if (apps.Count == 0)
         {
-            MessageBox.Show(this, "Žádná aplikace nemá připojené zařízení.", "SideLoad");
+            MessageBox.Show(this, "No app has its device connected.", "SideLoad");
             return;
         }
-        await RunBusyAsync("Obnovuji aplikace…", async (p, ct) =>
+        await RunBusyAsync("Refreshing apps…", async (p, ct) =>
         {
             foreach (var app in apps)
             {
@@ -462,8 +462,8 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         if (((FrameworkElement)sender).Tag is not AppRow row) return;
         var device = DeviceFor(row.App);
         var msg = device != null
-            ? $"Odinstalovat {row.App.Name} z {device.Name} a odebrat ze seznamu?"
-            : $"Zařízení {row.App.DeviceName} není připojené. Odebrat {row.App.Name} jen ze seznamu SideLoad?";
+            ? $"Uninstall {row.App.Name} from {device.Name} and remove it from the list?"
+            : $"Device {row.App.DeviceName} isn't connected. Remove {row.App.Name} from SideLoad's list only?";
         if (MessageBox.Show(this, msg, "SideLoad", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try { await _svc.RemoveAsync(row.App, device); }
         catch (Exception ex) { ShowError(ex); }
@@ -477,8 +477,8 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
             .Where(a => a.Mode == SigningMode.CustomCertificate || _svc.IsSignedIn || _svc.Settings.PasswordEnc != null)
             .ToList();
         if (due.Count == 0) return;
-        Log.Write($"Automatická obnova: {string.Join(", ", due.Select(a => a.Name))}");
-        await RunBusyAsync("Automatická obnova…", async (p, ct) =>
+        Log.Write($"Auto refresh: {string.Join(", ", due.Select(a => a.Name))}");
+        await RunBusyAsync("Auto refresh…", async (p, ct) =>
         {
             foreach (var app in due)
                 await _svc.RefreshAsync(app, DeviceFor(app)!, this, p, ct);
@@ -499,17 +499,17 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         RememberBox.IsChecked = s.RememberPassword;
         if (_svc.IsSignedIn)
         {
-            SignedInText.Text = $"Přihlášeno: {_svc.Session!.AppleId}";
-            SignedInSub.Text = $"Tým {s.TeamName} ({s.TeamId})";
+            SignedInText.Text = $"Signed in: {_svc.Session!.AppleId}";
+            SignedInSub.Text = $"Team {s.TeamName} ({s.TeamId})";
         }
         else if (!string.IsNullOrEmpty(s.AppleId) && s.PasswordEnc != null)
         {
-            SignedInText.Text = $"Uložený účet: {s.AppleId}";
-            SignedInSub.Text = "Přihlásím se automaticky při instalaci.";
+            SignedInText.Text = $"Saved account: {s.AppleId}";
+            SignedInSub.Text = "Signs in automatically when installing.";
         }
         else
         {
-            SignedInText.Text = "Nepřihlášeno";
+            SignedInText.Text = "Not signed in";
             SignedInSub.Text = "";
         }
         SignOutButton.IsEnabled = _svc.IsSignedIn || s.PasswordEnc != null;
@@ -543,14 +543,14 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         if (s.Mode == SigningMode.AppleId)
         {
             AccountInitial.Text = initial;
-            AccountBadge.Text = string.IsNullOrEmpty(s.AppleId) ? "Nepřihlášeno" : s.AppleId;
-            AccountBadgeSub.Text = _svc.IsSignedIn ? $"Tým {s.TeamName}" : s.PasswordEnc != null ? "Uložený účet" : "Apple ID";
+            AccountBadge.Text = string.IsNullOrEmpty(s.AppleId) ? "Not signed in" : s.AppleId;
+            AccountBadgeSub.Text = _svc.IsSignedIn ? $"Team {s.TeamName}" : s.PasswordEnc != null ? "Saved account" : "Apple ID";
         }
         else
         {
             AccountInitial.Text = "★";
-            AccountBadge.Text = "Vlastní certifikát";
-            AccountBadgeSub.Text = string.IsNullOrEmpty(s.CustomP12Path) ? "Nevybrán" : Path.GetFileName(s.CustomP12Path);
+            AccountBadge.Text = "Own certificate";
+            AccountBadgeSub.Text = string.IsNullOrEmpty(s.CustomP12Path) ? "Not chosen" : Path.GetFileName(s.CustomP12Path);
         }
     }
 
@@ -560,13 +560,13 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         var pw = PasswordBox.Password;
         if (id.Length == 0 || pw.Length == 0)
         {
-            MessageBox.Show(this, "Vyplň Apple ID a heslo.", "SideLoad");
+            MessageBox.Show(this, "Enter your Apple ID and password.", "SideLoad");
             return;
         }
         bool remember = RememberBox.IsChecked == true;
-        await RunBusyAsync("Přihlašuji…", async (p, ct) =>
+        await RunBusyAsync("Signing in…", async (p, ct) =>
         {
-            p.Report((30, "Přihlašuji k Apple…"));
+            p.Report((30, "Signing in to Apple…"));
             await _svc.SignInAsync(id, pw, remember, this, ct);
         });
         PasswordBox.Clear();
@@ -582,13 +582,13 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
 
     private void PickP12_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Filter = "Certifikát (*.p12;*.pfx)|*.p12;*.pfx" };
+        var dlg = new OpenFileDialog { Filter = "Certificate (*.p12;*.pfx)|*.p12;*.pfx" };
         if (dlg.ShowDialog(this) == true) P12Box.Text = dlg.FileName;
     }
 
     private void PickProfile_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new OpenFileDialog { Filter = "Provisioning profil (*.mobileprovision)|*.mobileprovision" };
+        var dlg = new OpenFileDialog { Filter = "Provisioning profile (*.mobileprovision)|*.mobileprovision" };
         if (dlg.ShowDialog(this) == true)
         {
             ProfileBox.Text = dlg.FileName;
@@ -603,13 +603,13 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         {
             var p = ProvisioningProfile.Parse(File.ReadAllBytes(path));
             var dev = SelectedDevice;
-            var devText = p.Devices.Count == 0 ? "všechna zařízení (enterprise)"
-                : $"{p.Devices.Count} zařízení" + (dev != null ? (p.Devices.Contains(dev.Udid, StringComparer.OrdinalIgnoreCase) ? ", včetně připojeného ✔" : ", připojené NENÍ v profilu ✖") : "");
-            ProfileInfoText.Text = $"„{p.Name}“ · tým {p.TeamId} · {p.AppIdentifier} · platí do {p.ExpiresUtc.ToLocalTime():d.M.yyyy} · {devText}";
+            var devText = p.Devices.Count == 0 ? "all devices (enterprise)"
+                : $"{p.Devices.Count} devices" + (dev != null ? (p.Devices.Contains(dev.Udid, StringComparer.OrdinalIgnoreCase) ? ", including the connected one ✔" : ", connected one is NOT in the profile ✖") : "");
+            ProfileInfoText.Text = $"“{p.Name}” · team {p.TeamId} · {p.AppIdentifier} · valid until {p.ExpiresUtc.ToLocalTime():d.M.yyyy} · {devText}";
         }
         catch (Exception ex)
         {
-            ProfileInfoText.Text = "Profil nejde přečíst: " + ex.Message;
+            ProfileInfoText.Text = "Can't read profile: " + ex.Message;
         }
     }
 
@@ -621,7 +621,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         if (P12PasswordBox.Password.Length > 0) s.CustomP12PasswordEnc = Secret.Protect(P12PasswordBox.Password);
         s.Save();
         P12PasswordBox.Clear();
-        Log.Write("Vlastní certifikát uložen.");
+        Log.Write("Own certificate saved.");
         RenderAccount();
     }
 
@@ -652,15 +652,15 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         s.ZsignPath = ZsignBox.Text.Trim().Length > 0 ? ZsignBox.Text.Trim() : null;
         s.Save();
         LoadSettingsIntoUi();
-        Log.Write("Nastavení uloženo.");
-        AnisetteStatus.Text = "Uloženo.";
+        Log.Write("Settings saved.");
+        AnisetteStatus.Text = "Saved.";
     }
 
     private async void LoadServers_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            AnisetteStatus.Text = "Načítám seznam…";
+            AnisetteStatus.Text = "Loading list…";
             var json = await Apple.Http.Client.GetStringAsync("https://servers.sidestore.io/servers.json");
             using var doc = JsonDocument.Parse(json);
             // kind 2 = Mac ADI, 1 = Windows ADI. Kind 0 (Android ADI) is rejected by Apple since Nov 2026.
@@ -673,18 +673,18 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
             var text = AnisetteCombo.Text;
             AnisetteCombo.ItemsSource = urls;
             AnisetteCombo.Text = text;
-            AnisetteStatus.Text = $"{urls.Count} serverů – vyber v seznamu, otestuj a ulož.";
+            AnisetteStatus.Text = $"{urls.Count} servers – pick one from the list, test it and save.";
         }
         catch (Exception ex)
         {
-            AnisetteStatus.Text = "Seznam nejde načíst: " + ex.Message;
+            AnisetteStatus.Text = "Can't load the list: " + ex.Message;
         }
     }
 
     private async void TestAnisette_Click(object sender, RoutedEventArgs e)
     {
         var url = AnisetteCombo.Text.Trim().TrimEnd('/');
-        AnisetteStatus.Text = "Testuji…";
+        AnisetteStatus.Text = "Testing…";
         var temp = new Settings { AnisetteUrl = url };
         var sw = Stopwatch.StartNew();
         try
@@ -692,7 +692,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
             // Throwaway identity: the user's saved identity stays untouched.
             var tempAnisette = new Apple.Anisette(temp, persist: false);
             var h = await tempAnisette.GetHeadersAsync();
-            AnisetteStatus.Text = $"✔ Funguje ({sw.ElapsedMilliseconds} ms, {h.Count} hlaviček).";
+            AnisetteStatus.Text = $"✔ Works ({sw.ElapsedMilliseconds} ms, {h.Count} headers).";
         }
         catch (Exception ex)
         {
@@ -749,7 +749,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
     {
         if (_busy)
         {
-            if (rethrow) throw new UserException("Počítač právě pracuje na jiné akci, zkus to za chvíli.");
+            if (rethrow) throw new UserException("The computer is busy with another task; try again in a moment.");
             return;
         }
         _busy = true;
@@ -769,22 +769,22 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         try
         {
             await work(progress, _cts.Token);
-            StatusText.Text = "Hotovo";
+            StatusText.Text = "Done";
             StatusProgress.Value = 100;
             SetStatusIcon("\uE73E", "Good", spin: false);
         }
         catch (OperationCanceledException)
         {
-            StatusText.Text = "Zrušeno";
+            StatusText.Text = "Cancelled";
             SetStatusIcon("\uE711", "Muted", spin: false);
-            if (rethrow) { Log.Write("Akce zrušena."); throw; }
-            Log.Write("Akce zrušena.");
+            if (rethrow) { Log.Write("Action cancelled."); throw; }
+            Log.Write("Action cancelled.");
         }
         catch (Exception ex)
         {
             StatusText.Text = Friendly(ex);
             SetStatusIcon("\uE783", "Bad", spin: false);
-            Log.Write("Chyba: " + (ex is UserException ? ex.Message : ex.ToString()));
+            Log.Write("Error: " + (ex is UserException ? ex.Message : ex.ToString()));
             if (!quiet) ShowError(ex);
             if (rethrow) throw;
         }
@@ -839,7 +839,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
     {
         UserException => ex.Message,
         Apple.DeveloperApiException d => d.Message,
-        HttpRequestException h => "Síťová chyba: " + h.Message,
+        HttpRequestException h => "Network error: " + h.Message,
         _ => ex.Message,
     };
 

@@ -7,7 +7,7 @@ struct UserError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// In-app log, shown under Nastavení → Log and kept in Documents/sideload.log.
+/// In-app log, shown under Settings → Log and kept in Documents/sideload.log.
 @MainActor
 final class Log: ObservableObject {
     static let shared = Log()
@@ -70,7 +70,7 @@ enum Plist {
 
     static func dict(_ data: Data) throws -> PlistDict {
         guard let d = try PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? PlistDict else {
-            throw UserError("Odpověď není slovník (plist).")
+            throw UserError("Response isn't a dictionary (plist).")
         }
         return d
     }

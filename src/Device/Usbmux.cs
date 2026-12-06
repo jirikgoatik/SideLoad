@@ -22,7 +22,7 @@ public static class Usbmux
             ["kLibUSBMuxVersion"] = 3L,
         });
         var data = reply.Data("PairRecordData")
-                   ?? throw new UserException("Počítač nemá s iPhonem spárování. Odemkni iPhone a potvrď „Důvěřovat“.");
+                   ?? throw new UserException("This computer isn't paired with the iPhone. Unlock the iPhone and confirm “Trust”.");
         var record = Plist.ParseDict(data);
         record["UDID"] = udid;
         return Plist.ToXmlBytes(record);
@@ -46,10 +46,10 @@ public static class Usbmux
 
         var head = ReadExactly(s, 16);
         var length = BinaryPrimitives.ReadUInt32LittleEndian(head);
-        if (length < 16 || length > 4 * 1024 * 1024) throw new UserException("usbmuxd vrátil neplatnou odpověď.");
+        if (length < 16 || length > 4 * 1024 * 1024) throw new UserException("usbmuxd returned an invalid response.");
         var reply = Plist.ParseDict(ReadExactly(s, (int)length - 16));
         if (reply.Str("MessageType") == "Result" && reply.Int("Number") is long n && n != 0)
-            throw new UserException($"usbmuxd odmítl požadavek ({n}). Je iPhone spárovaný s tímto počítačem?");
+            throw new UserException($"usbmuxd rejected the request ({n}). Is the iPhone paired with this computer?");
         return reply;
     }
 
@@ -60,7 +60,7 @@ public static class Usbmux
         while (read < count)
         {
             int n = s.Read(buf, read, count - read);
-            if (n <= 0) throw new UserException("usbmuxd ukončil spojení.");
+            if (n <= 0) throw new UserException("usbmuxd closed the connection.");
             read += n;
         }
         return buf;

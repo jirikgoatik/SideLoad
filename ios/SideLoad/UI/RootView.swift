@@ -13,7 +13,7 @@ struct SideLoadApp: App {
                 .environmentObject(Log.shared)
                 .tint(Palette.accent)
                 .onOpenURL { url in
-                    // .ipa shared from Files/Safari ("Otevřít v SideLoad")
+                    // .ipa shared from Files/Safari ("Open in SideLoad")
                     guard url.pathExtension.lowercased() == "ipa" else { return }
                     let local = Paths.temp.appendingPathComponent(url.lastPathComponent)
                     let access = url.startAccessingSecurityScopedResource()
@@ -36,21 +36,21 @@ struct RootView: View {
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack { InstallView().toolbar { accountButton } }
-                .tabItem { Label("Instalovat", systemImage: "arrow.down.circle") }.tag(0)
+                .tabItem { Label("Install", systemImage: "arrow.down.circle") }.tag(0)
             NavigationStack { AppsView().toolbar { accountButton } }
-                .tabItem { Label("Moje aplikace", systemImage: "square.stack") }.tag(1)
+                .tabItem { Label("My apps", systemImage: "square.stack") }.tag(1)
                 .badge(model.apps.count + model.pcApps.count)
             NavigationStack { SettingsView().toolbar { accountButton } }
-                .tabItem { Label("Nastavení", systemImage: "gearshape") }.tag(2)
+                .tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
         }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, 58) }
         .sheet(isPresented: $showAccount) { AccountView() }
         .sheet(isPresented: Binding(get: { model.twoFactorRequest != nil }, set: { if !$0 && model.twoFactorRequest != nil { model.answerTwoFactor(nil) } })) {
-            CodeSheet(title: "Ověřovací kód", message: model.twoFactorRequest ?? "", length: 6) { model.answerTwoFactor($0) }
+            CodeSheet(title: "Verification code", message: model.twoFactorRequest ?? "", length: 6) { model.answerTwoFactor($0) }
         }
         .sheet(isPresented: Binding(get: { model.pinRequest }, set: { if !$0 && model.pinRequest { model.answerPIN(nil) } })) {
-            CodeSheet(title: "Spárovat iPhone",
-                      message: "iPhone zobrazil kód pro spárování se SideLoadem. Opiš ho sem (stačí jednou).",
+            CodeSheet(title: "Pair iPhone",
+                      message: "Your iPhone is showing a code for pairing with SideLoad. Type it here (only needed once).",
                       length: 6) { model.answerPIN($0) }
         }
         .alert("SideLoad", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
@@ -61,7 +61,7 @@ struct RootView: View {
     private var accountButton: some ToolbarContent {
         ToolbarItem(placement: .navigationBarTrailing) {
             Button { showAccount = true } label: { AvatarView(text: model.settings.appleId, size: 32) }
-                .accessibilityLabel("Účet")
+                .accessibilityLabel("Account")
         }
     }
 }
@@ -102,7 +102,7 @@ struct ToastView: View {
                     }
                 }
                 if a.state == .working {
-                    Button("Zrušit") { model.cancel() }.font(.system(size: 13, weight: .semibold))
+                    Button("Cancel") { model.cancel() }.font(.system(size: 13, weight: .semibold))
                 }
             }
             .padding(14)
@@ -143,8 +143,8 @@ struct CodeSheet: View {
                     if digits != v { code = digits }
                     if digits.count == length { done(digits) }
                 }
-            Button("Ověřit") { done(code) }.buttonStyle(PrimaryButtonStyle()).disabled(code.count != length)
-            Button("Zrušit", role: .cancel) { done(nil) }.foregroundStyle(Palette.muted)
+            Button("Verify") { done(code) }.buttonStyle(PrimaryButtonStyle()).disabled(code.count != length)
+            Button("Cancel", role: .cancel) { done(nil) }.foregroundStyle(Palette.muted)
             Spacer()
         }
         .padding(24)

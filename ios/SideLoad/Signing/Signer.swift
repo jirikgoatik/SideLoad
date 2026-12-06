@@ -31,14 +31,14 @@ enum Signer {
 
         let ok = Zsign.sign(appPath: job.app.path, provisionPath: profileURL.path,
                             p12Path: job.p12.path, p12Password: job.p12Password)
-        guard ok else { throw UserError("Podepsání selhalo (zsign). Zkontroluj certifikát v Nastavení → Log.") }
+        guard ok else { throw UserError("Signing failed (zsign). Check the certificate in Settings → Log.") }
     }
 
     /// Main app gets `newId`; nested bundles keep their suffix ("old.widget" → "new.widget").
     private static func rewriteBundleIds(app: URL, to newId: String) throws {
         let infoURL = app.appendingPathComponent("Info.plist")
         guard var info = try PropertyListSerialization.propertyList(from: Data(contentsOf: infoURL), format: nil) as? [String: Any],
-              let oldId = info["CFBundleIdentifier"] as? String else { throw UserError("Info.plist aplikace nejde přečíst.") }
+              let oldId = info["CFBundleIdentifier"] as? String else { throw UserError("Can't read the app's Info.plist.") }
         guard oldId != newId else { return }
         info["CFBundleIdentifier"] = newId
         try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0).write(to: infoURL)
@@ -66,21 +66,21 @@ enum PKCS12Builder {
             keyPtr = raw.bindMemory(to: UInt8.self).baseAddress
             return d2i_PrivateKey(EVP_PKEY_RSA, nil, &keyPtr, raw.count)
         }
-        guard let pkey else { throw UserError("Klíč certifikátu nejde načíst.") }
+        guard let pkey else { throw UserError("Can't load the certificate key.") }
         defer { EVP_PKEY_free(pkey) }
         let cert: OpaquePointer? = certDER.withUnsafeBytes { raw in
             certPtr = raw.bindMemory(to: UInt8.self).baseAddress
             return d2i_X509(nil, &certPtr, raw.count)
         }
-        guard let cert else { throw UserError("Certifikát nejde načíst.") }
+        guard let cert else { throw UserError("Can't load the certificate.") }
         defer { X509_free(cert) }
 
         guard let p12 = PKCS12_create(password, "SideLoad", pkey, cert, nil, 0, 0, 0, 0, 0) else {
-            throw UserError("Certifikát nejde zabalit do .p12.")
+            throw UserError("Can't pack the certificate into a .p12.")
         }
         defer { PKCS12_free(p12) }
         let len = i2d_PKCS12(p12, nil)
-        guard len > 0 else { throw UserError("Certifikát nejde zabalit do .p12.") }
+        guard len > 0 else { throw UserError("Can't pack the certificate into a .p12.") }
         var out = Data(count: Int(len))
         out.withUnsafeMutableBytes { raw in
             var p: UnsafeMutablePointer<UInt8>? = raw.bindMemory(to: UInt8.self).baseAddress

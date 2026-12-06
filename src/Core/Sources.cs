@@ -26,7 +26,7 @@ public static class Sources
         try { json = await Apple.Http.Client.GetStringAsync(url, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new UserException($"Zdroj {url} nejde stáhnout: {ex.Message}");
+            throw new UserException($"Can't download source {url}: {ex.Message}");
         }
 
         using var doc = JsonDocument.Parse(json);
@@ -71,7 +71,7 @@ public static class Sources
         if (File.Exists(file) && (app.Size <= 0 || new FileInfo(file).Length == app.Size)) return file;
 
         using var resp = await Apple.Http.Client.GetAsync(app.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!resp.IsSuccessStatusCode) throw new UserException($"Stažení {app.Name} selhalo ({(int)resp.StatusCode}).");
+        if (!resp.IsSuccessStatusCode) throw new UserException($"Downloading {app.Name} failed ({(int)resp.StatusCode}).");
         long total = resp.Content.Headers.ContentLength ?? app.Size;
         var tmp = file + ".part";
         await using (var input = await resp.Content.ReadAsStreamAsync(ct))
@@ -84,7 +84,7 @@ public static class Sources
             {
                 await output.WriteAsync(buffer.AsMemory(0, read), ct);
                 done += read;
-                if (total > 0) progress?.Report(((int)(done * 100 / total), $"Stahuji {app.Name}… {done / 1048576.0:0.0} / {total / 1048576.0:0.0} MB"));
+                if (total > 0) progress?.Report(((int)(done * 100 / total), $"Downloading {app.Name}… {done / 1048576.0:0.0} / {total / 1048576.0:0.0} MB"));
             }
         }
         File.Move(tmp, file, true);

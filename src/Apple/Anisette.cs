@@ -55,9 +55,9 @@ public sealed class Anisette
         if (headers == null)
         {
             // Server lost or rejected our identity → provision again once.
-            Log.Write("Anisette: identita neplatná, provedu nové zřízení.");
+            Log.Write("Anisette: identity invalid, provisioning again.");
             id = await ProvisionAsync(ct);
-            headers = await RequestHeadersAsync(id, ct) ?? throw new UserException("Anisette server nevrátil hlavičky ani po novém zřízení.");
+            headers = await RequestHeadersAsync(id, ct) ?? throw new UserException("Anisette server returned no headers even after re-provisioning.");
         }
         return headers;
     }
@@ -74,7 +74,7 @@ public sealed class Anisette
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new UserException($"Anisette server {ServerUrl} nejde kontaktovat: {ex.Message}. Zkus jiný server v Nastavení.", ex);
+            throw new UserException($"Can't reach anisette server {ServerUrl}: {ex.Message}. Try another server in Settings.", ex);
         }
     }
 
@@ -107,7 +107,7 @@ public sealed class Anisette
 
     private async Task<AnisetteIdentity> ProvisionAsync(CancellationToken ct)
     {
-        Log.Write($"Anisette: zřizuji novou identitu přes {ServerUrl} …");
+        Log.Write($"Anisette: provisioning a new identity via {ServerUrl} …");
         var identifier = RandomNumberGenerator.GetBytes(16);
 
         // 1) Apple's URL bag → provisioning endpoints
@@ -115,9 +115,9 @@ public sealed class Anisette
         AddAppleProvisioningHeaders(lookupReq, identifier);
         using var lookupResp = await Http.Client.SendAsync(lookupReq, ct);
         var bag = Plist.ParseDict(await lookupResp.Content.ReadAsByteArrayAsync(ct));
-        var urls = bag.Dict("urls") ?? throw new UserException("Apple lookup nevrátil URL pro zřízení.");
-        var startUrl = urls.Str("midStartProvisioning") ?? throw new UserException("Chybí midStartProvisioning.");
-        var endUrl = urls.Str("midFinishProvisioning") ?? throw new UserException("Chybí midFinishProvisioning.");
+        var urls = bag.Dict("urls") ?? throw new UserException("Apple lookup returned no provisioning URLs.");
+        var startUrl = urls.Str("midStartProvisioning") ?? throw new UserException("Missing midStartProvisioning.");
+        var endUrl = urls.Str("midFinishProvisioning") ?? throw new UserException("Missing midFinishProvisioning.");
 
         // 2) provisioning session with the anisette server over WebSocket
         var wsUrl = (ServerUrl + "/v3/provisioning_session").Replace("https://", "wss://").Replace("http://", "ws://");
@@ -130,7 +130,7 @@ public sealed class Anisette
         string? adiPb = null;
         while (adiPb == null)
         {
-            var msg = await ReceiveJsonAsync(ws, token) ?? throw new UserException("Anisette server ukončil spojení během zřízení.");
+            var msg = await ReceiveJsonAsync(ws, token) ?? throw new UserException("Anisette server closed the connection during provisioning.");
             var result = msg["result"]?.GetValue<string>();
             switch (result)
             {
@@ -142,33 +142,33 @@ public sealed class Anisette
                 {
                     var body = new Dictionary<string, object> { ["Header"] = new Dictionary<string, object>(), ["Request"] = new Dictionary<string, object>() };
                     var resp = await PostApplePlistAsync(startUrl, body, identifier, token);
-                    var spim = resp.Dict("Response")?.Str("spim") ?? throw new UserException("Apple nevrátil spim.");
+                    var spim = resp.Dict("Response")?.Str("spim") ?? throw new UserException("Apple returned no spim.");
                     await SendJsonAsync(ws, new JsonObject { ["spim"] = spim }, token);
                     break;
                 }
 
                 case "GiveEndProvisioningData":
                 {
-                    var cpim = msg["cpim"]?.GetValue<string>() ?? throw new UserException("Anisette server neposlal cpim.");
+                    var cpim = msg["cpim"]?.GetValue<string>() ?? throw new UserException("Anisette server sent no cpim.");
                     var body = new Dictionary<string, object>
                     {
                         ["Header"] = new Dictionary<string, object>(),
                         ["Request"] = new Dictionary<string, object> { ["cpim"] = cpim },
                     };
                     var resp = await PostApplePlistAsync(endUrl, body, identifier, token);
-                    var r = resp.Dict("Response") ?? throw new UserException("Apple nevrátil odpověď na dokončení zřízení.");
-                    var ptm = r.Str("ptm") ?? throw new UserException("Apple nevrátil ptm.");
-                    var tk = r.Str("tk") ?? throw new UserException("Apple nevrátil tk.");
+                    var r = resp.Dict("Response") ?? throw new UserException("Apple returned no answer to finishing provisioning.");
+                    var ptm = r.Str("ptm") ?? throw new UserException("Apple returned no ptm.");
+                    var tk = r.Str("tk") ?? throw new UserException("Apple returned no tk.");
                     await SendJsonAsync(ws, new JsonObject { ["ptm"] = ptm, ["tk"] = tk }, token);
                     break;
                 }
 
                 case "ProvisioningSuccess":
-                    adiPb = msg["adi_pb"]?.GetValue<string>() ?? throw new UserException("Anisette server neposlal adi_pb.");
+                    adiPb = msg["adi_pb"]?.GetValue<string>() ?? throw new UserException("Anisette server sent no adi_pb.");
                     break;
 
                 default:
-                    throw new UserException($"Zřízení anisette selhalo: {result ?? msg.ToJsonString()}");
+                    throw new UserException($"Anisette provisioning failed: {result ?? msg.ToJsonString()}");
             }
         }
 
@@ -187,7 +187,7 @@ public sealed class Anisette
             _settings.Anisette = id;
             _settings.Save();
         }
-        Log.Write("Anisette: identita zřízena.");
+        Log.Write("Anisette: identity provisioned.");
         return id;
     }
 
@@ -200,7 +200,7 @@ public sealed class Anisette
         using var resp = await Http.Client.SendAsync(req, ct);
         var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
         if (!resp.IsSuccessStatusCode)
-            throw new UserException($"Apple zřizovací server vrátil {(int)resp.StatusCode}: {Encoding.UTF8.GetString(bytes)[..Math.Min(1500, bytes.Length)]} ({url})");
+            throw new UserException($"Apple provisioning server returned {(int)resp.StatusCode}: {Encoding.UTF8.GetString(bytes)[..Math.Min(1500, bytes.Length)]} ({url})");
         return Plist.ParseDict(bytes);
     }
 
@@ -217,7 +217,7 @@ public sealed class Anisette
         var json = await resp.Content.ReadAsStringAsync(ct);
         JsonNode? node;
         try { node = JsonNode.Parse(json); }
-        catch { throw new UserException($"Anisette server vrátil neplatnou odpověď ({(int)resp.StatusCode})."); }
+        catch { throw new UserException($"Anisette server returned an invalid response ({(int)resp.StatusCode})."); }
 
         var md = node?["X-Apple-I-MD"]?.GetValue<string>();
         var mdm = node?["X-Apple-I-MD-M"]?.GetValue<string>();

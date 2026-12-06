@@ -144,7 +144,7 @@ public sealed class Settings
         }
         catch (Exception ex)
         {
-            Log.Write($"Nastavení nejde načíst ({ex.Message}), použiju výchozí.");
+            Log.Write($"Can't load settings ({ex.Message}), using defaults.");
         }
         return new Settings();
     }
@@ -203,7 +203,7 @@ public static class AppStore
         }
         catch (Exception ex)
         {
-            Log.Write($"Seznam aplikací nejde načíst: {ex.Message}");
+            Log.Write($"Can't load the app list: {ex.Message}");
         }
         return new();
     }

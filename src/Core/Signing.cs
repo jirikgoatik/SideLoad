@@ -17,7 +17,7 @@ public static class Ipa
         using var zip = ZipFile.OpenRead(path);
         var infoEntry = zip.Entries.FirstOrDefault(e =>
             Regex.IsMatch(e.FullName, @"^Payload/[^/]+\.app/Info\.plist$", RegexOptions.IgnoreCase))
-            ?? throw new UserException("Soubor není platná .ipa (chybí Payload/*.app/Info.plist).");
+            ?? throw new UserException("The file isn't a valid .ipa (missing Payload/*.app/Info.plist).");
 
         byte[] bytes;
         using (var s = infoEntry.Open())
@@ -29,7 +29,7 @@ public static class Ipa
         var info = Plist.ParseDict(bytes);
         var appFolder = infoEntry.FullName[..^"Info.plist".Length];
         var name = info.Str("CFBundleDisplayName") ?? info.Str("CFBundleName") ?? Path.GetFileNameWithoutExtension(path);
-        var bundleId = info.Str("CFBundleIdentifier") ?? throw new UserException("Info.plist nemá CFBundleIdentifier.");
+        var bundleId = info.Str("CFBundleIdentifier") ?? throw new UserException("Info.plist has no CFBundleIdentifier.");
         var version = info.Str("CFBundleShortVersionString") ?? info.Str("CFBundleVersion") ?? "";
         return new IpaInfo(name, bundleId, version, info.Str("MinimumOSVersion"), appFolder, null);
     }
@@ -114,7 +114,7 @@ public static class Zsign
             if (code != 0 || !File.Exists(r.OutputIpa))
             {
                 var tail = string.Join(" | ", output.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).TakeLast(4));
-                throw new UserException($"Podepsání selhalo (zsign {code}): {tail}");
+                throw new UserException($"Signing failed (zsign {code}): {tail}");
             }
         }
         finally
@@ -135,7 +135,7 @@ public static class Zsign
             StandardErrorEncoding = Encoding.UTF8,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi) ?? throw new UserException("zsign nejde spustit.");
+        using var p = Process.Start(psi) ?? throw new UserException("Can't start zsign.");
         var sb = new StringBuilder();
         var o = p.StandardOutput.ReadToEndAsync(ct);
         var e = p.StandardError.ReadToEndAsync(ct);

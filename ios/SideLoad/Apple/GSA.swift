@@ -25,7 +25,7 @@ final class GSA {
             let au = status.str("au") ?? ""
             if au == "trustedDeviceSecondaryAuth" || au == "secondaryAuth" {
                 guard let dsid = spd.str("adsid"), let idms = spd.str("GsIdmsToken") else {
-                    throw UserError("Apple nevrátil údaje pro ověření ve dvou krocích.")
+                    throw UserError("Apple returned no two-factor data.")
                 }
                 let ok = au == "trustedDeviceSecondaryAuth"
                     ? try await trustedDevice(dsid: dsid, idms: idms, prompt: prompt)
@@ -34,11 +34,11 @@ final class GSA {
                 continue
             }
             if !au.isEmpty {
-                throw UserError("Apple vyžaduje další krok, který SideLoad nepodporuje (\(au)). Přihlas se jednou na appleid.apple.com a zkus to znovu.")
+                throw UserError("Apple requires an extra step SideLoad doesn't support (\(au)). Sign in once at appleid.apple.com and try again.")
             }
             return try await fetchXcodeToken(appleId: appleId, spd: spd)
         }
-        throw UserError("Přihlášení se nepodařilo ani po ověření ve dvou krocích.")
+        throw UserError("Sign-in failed even after two-factor authentication.")
     }
 
     // MARK: SRP
@@ -50,15 +50,15 @@ final class GSA {
 
         let proto = initResp.str("sp") ?? "s2k"
         guard let salt = initResp.data("s"), let iterations = initResp.int("i"),
-              let b = initResp.data("B"), let c = initResp.str("c") else { throw UserError("Apple nevrátil parametry SRP.") }
+              let b = initResp.data("B"), let c = initResp.str("c") else { throw UserError("Apple returned no SRP parameters.") }
 
         let passwordKey = try SRPClient.derivePassword(password, salt: salt, iterations: iterations, protocol: proto)
         let m1 = try client.processChallenge(salt: salt, B: b, passwordKey: passwordKey)
 
         let complete = try await request(["c": c, "M1": m1, "u": appleId, "o": "complete"])
         try checkStatus(complete)
-        guard let m2 = complete.data("M2"), client.verifyServer(m2) else { throw UserError("Ověření serveru Apple selhalo (M2 nesouhlasí).") }
-        guard let spdEnc = complete.data("spd") else { throw UserError("Apple nevrátil spd.") }
+        guard let m2 = complete.data("M2"), client.verifyServer(m2) else { throw UserError("Apple server verification failed (M2 mismatch).") }
+        guard let spdEnc = complete.data("spd") else { throw UserError("Apple returned no spd.") }
         let spd = try Plist.dict(try client.decryptCBC(spdEnc))
         return (complete.dict("Status") ?? [:], spd)
     }
@@ -68,10 +68,10 @@ final class GSA {
         let ec = status.int("ec") ?? 0
         guard ec != 0 else { return }
         switch ec {
-        case -20101, -22406: throw UserError("Nesprávné Apple ID nebo heslo.")
-        case -20209: throw UserError("Apple ID je zamčené. Odemkni ho na iforgot.apple.com.")
-        case -36607: throw UserError("Apple odmítl přihlášení z tohoto anisette serveru (-36607). Zkus jiný server v Nastavení.")
-        case -20751: throw UserError("Přihlášení není možné (-20751): Apple ID nemá zapnuté ověření ve dvou krocích.")
+        case -20101, -22406: throw UserError("Incorrect Apple ID or password.")
+        case -20209: throw UserError("This Apple ID is locked. Unlock it at iforgot.apple.com.")
+        case -36607: throw UserError("Apple rejected sign-in from this anisette server (-36607). Try another server in Settings.")
+        case -20751: throw UserError("Can't sign in (-20751): this Apple ID doesn't have two-factor authentication on.")
         default: throw UserError("Apple: \(status.str("em") ?? "") (\(ec))")
         }
     }
@@ -92,7 +92,7 @@ final class GSA {
         r.httpBody = try Plist.xml(body)
         let (data, resp) = try await HTTP.session.data(for: r)
         guard let dict = try? Plist.dict(data) else {
-            throw UserError("Apple GSA vrátil neočekávanou odpověď (\((resp as? HTTPURLResponse)?.statusCode ?? 0)).")
+            throw UserError("Apple GSA returned an unexpected response (\((resp as? HTTPURLResponse)?.statusCode ?? 0)).")
         }
         return dict.dict("Response") ?? dict
     }
@@ -112,12 +112,12 @@ final class GSA {
     }
 
     private func trustedDevice(dsid: String, idms: String, prompt: TwoFactorPrompt) async throws -> Bool {
-        Log.write("Apple vyžaduje ověření ve dvou krocích – posílám kód na tvá zařízení.")
+        Log.write("Apple requires two-factor authentication – sending a code to your devices.")
         var trigger = try await twoFactorRequest("GET", "https://gsa.apple.com/auth/verify/trusteddevice", dsid: dsid, idms: idms)
         trigger.setValue("text/x-xml-plist", forHTTPHeaderField: "Accept")
         _ = try await HTTP.session.data(for: trigger)
 
-        guard let code = await prompt("Na tvých zařízeních Apple se zobrazil šestimístný kód. Zadej ho sem:")?
+        guard let code = await prompt("A six-digit code appeared on your Apple devices. Enter it here:")?
             .trimmingCharacters(in: .whitespaces), !code.isEmpty else { return false }
 
         var validate = try await twoFactorRequest("GET", "https://gsa.apple.com/grandslam/GsService2/validate", dsid: dsid, idms: idms)
@@ -125,15 +125,15 @@ final class GSA {
         validate.setValue(code, forHTTPHeaderField: "security-code")
         let (data, resp) = try await HTTP.session.data(for: validate)
         if let dict = try? Plist.dict(data) {
-            if ((dict.dict("Status") ?? dict).int("ec") ?? 0) != 0 { throw UserError("Ověřovací kód nebyl přijat. Zkus to znovu.") }
+            if ((dict.dict("Status") ?? dict).int("ec") ?? 0) != 0 { throw UserError("The verification code wasn't accepted. Try again.") }
         } else if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw UserError("Ověřovací kód nebyl přijat. Zkus to znovu.")
+            throw UserError("The verification code wasn't accepted. Try again.")
         }
         return true
     }
 
     private func sms(dsid: String, idms: String, prompt: TwoFactorPrompt) async throws -> Bool {
-        Log.write("Apple vyžaduje ověření SMS – posílám kód na důvěryhodné telefonní číslo.")
+        Log.write("Apple requires SMS verification – sending a code to your trusted phone number.")
         var body: [String: Any] = ["phoneNumber": ["id": 1], "mode": "sms"]
         var send = try await twoFactorRequest("PUT", "https://gsa.apple.com/auth/verify/phone/", dsid: dsid, idms: idms)
         send.setValue("application/json, text/javascript, */*", forHTTPHeaderField: "Accept")
@@ -141,10 +141,10 @@ final class GSA {
         send.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (_, sendResp) = try await HTTP.session.data(for: send)
         if let http = sendResp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw UserError("Apple nedokázal poslat SMS (\(http.statusCode)).")
+            throw UserError("Apple couldn't send the SMS (\(http.statusCode)).")
         }
 
-        guard let code = await prompt("Přišla ti SMS se šestimístným kódem. Zadej ho sem:")?
+        guard let code = await prompt("You got an SMS with a six-digit code. Enter it here:")?
             .trimmingCharacters(in: .whitespaces), !code.isEmpty else { return false }
         body["securityCode"] = ["code": code]
         var verify = try await twoFactorRequest("POST", "https://gsa.apple.com/auth/verify/phone/securitycode", dsid: dsid, idms: idms)
@@ -153,7 +153,7 @@ final class GSA {
         verify.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (_, resp) = try await HTTP.session.data(for: verify)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw UserError("SMS kód nebyl přijat. Zkus to znovu.")
+            throw UserError("The SMS code wasn't accepted. Try again.")
         }
         return true
     }
@@ -162,17 +162,17 @@ final class GSA {
 
     private func fetchXcodeToken(appleId: String, spd: PlistDict) async throws -> AppleSession {
         guard let dsid = spd.str("adsid"), let idms = spd.str("GsIdmsToken"),
-              let sk = spd.data("sk"), let c = spd.data("c") else { throw UserError("Apple nevrátil údaje relace.") }
+              let sk = spd.data("sk"), let c = spd.data("c") else { throw UserError("Apple returned no session data.") }
         let checksum = Crypto.hmacSHA256(key: sk, ("apptokens" + dsid + Self.xcodeApp).utf8Data)
         let resp = try await request(["app": [Self.xcodeApp], "c": c, "checksum": checksum, "o": "apptokens", "t": idms, "u": dsid])
         try checkStatus(resp)
-        guard let et = resp.data("et") else { throw UserError("Apple nevrátil token pro Xcode.") }
+        guard let et = resp.data("et") else { throw UserError("Apple returned no Xcode token.") }
         let plain = try Crypto.decryptAppleGCM(et, key: sk)
         guard let t = try Plist.dict(plain).dict("t")?.dict(Self.xcodeApp), let token = t.str("token") else {
-            throw UserError("Token pro Xcode chybí v odpovědi.")
+            throw UserError("The Xcode token is missing from the response.")
         }
         let expiry = (t["expiry"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date().addingTimeInterval(12 * 3600)
-        Log.write("Přihlášeno jako \(appleId).")
+        Log.write("Signed in as \(appleId).")
         return AppleSession(appleId: appleId, dsid: dsid, xcodeToken: token, expires: expiry)
     }
 }

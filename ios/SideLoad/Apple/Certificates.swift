@@ -48,7 +48,7 @@ enum CertificateFactory {
               let pub = SecKeyCopyPublicKey(key),
               let pubDER = SecKeyCopyExternalRepresentation(pub, &error) as Data?,
               let privDER = SecKeyCopyExternalRepresentation(key, &error) as Data? else {
-            throw UserError("Klíč certifikátu nejde vytvořit: \(error?.takeRetainedValue().localizedDescription ?? "?")")
+            throw UserError("Can't create the certificate key: \(error?.takeRetainedValue().localizedDescription ?? "?")")
         }
 
         func rdn(_ oid: String, _ value: Data) -> Data { DER.set(DER.seq(DER.oid(oid), value)) }
@@ -104,7 +104,7 @@ struct ProvisioningProfile {
 
     init(_ data: Data) throws {
         guard let start = data.range(of: "<?xml".utf8Data), let end = data.range(of: "</plist>".utf8Data) else {
-            throw UserError("Provisioning profil nejde přečíst.")
+            throw UserError("Can't read the provisioning profile.")
         }
         let plist = try Plist.dict(data.subdata(in: start.lowerBound..<end.upperBound))
         name = plist.str("Name") ?? ""

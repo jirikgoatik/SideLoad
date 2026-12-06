@@ -41,8 +41,8 @@ public partial class App : Application
 
     private void OnUnhandled(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        Log.Write("Neočekávaná chyba: " + e.Exception);
-        MessageBox.Show(e.Exception.Message, "SideLoad – chyba", MessageBoxButton.OK, MessageBoxImage.Error);
+        Log.Write("Unexpected error: " + e.Exception);
+        MessageBox.Show(e.Exception.Message, "SideLoad – error", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
     }
 }

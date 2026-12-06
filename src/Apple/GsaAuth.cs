@@ -38,20 +38,20 @@ public sealed class GsaAuth
             var au = status.Str("au");
             if (au is "trustedDeviceSecondaryAuth" or "secondaryAuth")
             {
-                var dsid = spd.Str("adsid") ?? throw new UserException("Apple nevrátil adsid.");
-                var idms = spd.Str("GsIdmsToken") ?? throw new UserException("Apple nevrátil GsIdmsToken.");
+                var dsid = spd.Str("adsid") ?? throw new UserException("Apple returned no adsid.");
+                var idms = spd.Str("GsIdmsToken") ?? throw new UserException("Apple returned no GsIdmsToken.");
                 bool ok = au == "trustedDeviceSecondaryAuth"
                     ? await TrustedDeviceAsync(dsid, idms, prompt, ct)
                     : await SmsAsync(dsid, idms, prompt, ct);
-                if (!ok) throw new OperationCanceledException("Ověření ve dvou krocích zrušeno.");
+                if (!ok) throw new OperationCanceledException("Two-factor authentication cancelled.");
                 continue; // sign in again; Apple now trusts this anisette identity
             }
             if (!string.IsNullOrEmpty(au))
-                throw new UserException($"Apple vyžaduje další krok, který SideLoad nepodporuje ({au}). Přihlas se jednou na appleid.apple.com a zkus to znovu.");
+                throw new UserException($"Apple requires an extra step SideLoad doesn't support ({au}). Sign in once at appleid.apple.com and try again.");
 
             return await FetchXcodeTokenAsync(appleId, spd, ct);
         }
-        throw new UserException("Přihlášení se nepodařilo ani po ověření ve dvou krocích.");
+        throw new UserException("Sign-in failed even after two-factor authentication.");
     }
 
     // ---------------- SRP ----------------
@@ -69,10 +69,10 @@ public sealed class GsaAuth
         CheckStatus(init);
 
         var protocol = init.Str("sp") ?? "s2k";
-        var salt = init.Data("s") ?? throw new UserException("Apple nevrátil salt.");
-        var iterations = (int)(init.Int("i") ?? throw new UserException("Apple nevrátil počet iterací."));
-        var b = init.Data("B") ?? throw new UserException("Apple nevrátil B.");
-        var c = init.Str("c") ?? throw new UserException("Apple nevrátil c.");
+        var salt = init.Data("s") ?? throw new UserException("Apple returned no salt.");
+        var iterations = (int)(init.Int("i") ?? throw new UserException("Apple returned no iteration count."));
+        var b = init.Data("B") ?? throw new UserException("Apple returned no B.");
+        var c = init.Str("c") ?? throw new UserException("Apple returned no c.");
 
         var passwordKey = SrpClient.DerivePassword(password, salt, iterations, protocol);
         var m1 = srp.ProcessChallenge(salt, b, passwordKey);
@@ -86,11 +86,11 @@ public sealed class GsaAuth
         }, ct);
         CheckStatus(complete);
 
-        var m2 = complete.Data("M2") ?? throw new UserException("Apple nevrátil M2.");
+        var m2 = complete.Data("M2") ?? throw new UserException("Apple returned no M2.");
         if (!srp.VerifyServer(m2))
-            throw new UserException("Ověření serveru Apple selhalo (M2 nesouhlasí).");
+            throw new UserException("Apple server verification failed (M2 mismatch).");
 
-        var spdEnc = complete.Data("spd") ?? throw new UserException("Apple nevrátil spd.");
+        var spdEnc = complete.Data("spd") ?? throw new UserException("Apple returned no spd.");
         var spdBytes = srp.DecryptCbc(spdEnc);
         var spd = Plist.ParseDict(spdBytes);
         var status = complete.Dict("Status") ?? new Dictionary<string, object>();
@@ -105,11 +105,11 @@ public sealed class GsaAuth
         var em = status.Str("em") ?? "";
         throw ec switch
         {
-            -20101 => new UserException("Nesprávné Apple ID nebo heslo."),
-            -22406 => new UserException("Nesprávné Apple ID nebo heslo."),
-            -20209 => new UserException("Apple ID je zamčené. Odemkni ho na iforgot.apple.com."),
-            -36607 => new UserException("Apple odmítl přihlášení z tohoto anisette serveru (-36607). Zkus jiný server v Nastavení."),
-            -20751 => new UserException("Přihlášení není možné (-20751): Apple ID nemá zapnuté ověření ve dvou krocích nebo je potřeba ho dokončit na zařízení Apple."),
+            -20101 => new UserException("Incorrect Apple ID or password."),
+            -22406 => new UserException("Incorrect Apple ID or password."),
+            -20209 => new UserException("This Apple ID is locked. Unlock it at iforgot.apple.com."),
+            -36607 => new UserException("Apple rejected sign-in from this anisette server (-36607). Try another server in Settings."),
+            -20751 => new UserException("Can't sign in (-20751): this Apple ID doesn't have two-factor authentication on, or it has to be finished on an Apple device."),
             _ => new UserException($"Apple: {em} ({ec})"),
         };
     }
@@ -151,7 +151,7 @@ public sealed class GsaAuth
         var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
         Dictionary<string, object> dict;
         try { dict = Plist.ParseDict(bytes); }
-        catch { throw new UserException($"Apple GSA vrátil neočekávanou odpověď ({(int)resp.StatusCode})."); }
+        catch { throw new UserException($"Apple GSA returned an unexpected response ({(int)resp.StatusCode})."); }
         return dict.Dict("Response") ?? dict;
     }
 
@@ -173,14 +173,14 @@ public sealed class GsaAuth
 
     private async Task<bool> TrustedDeviceAsync(string dsid, string idms, TwoFactorPrompt prompt, CancellationToken ct)
     {
-        Log.Write("Apple vyžaduje ověření ve dvou krocích – posílám kód na tvá zařízení.");
+        Log.Write("Apple requires two-factor authentication – sending a code to your devices.");
         using (var trigger = await TwoFactorRequestAsync(HttpMethod.Get, "https://gsa.apple.com/auth/verify/trusteddevice", dsid, idms, ct))
         {
             trigger.Headers.TryAddWithoutValidation("Accept", "text/x-xml-plist");
             using var _ = await Http.Client.SendAsync(trigger, ct);
         }
 
-        var code = await prompt("Na tvém iPhonu, iPadu nebo Macu se zobrazil šestimístný kód. Zadej ho sem:");
+        var code = await prompt("A six-digit code appeared on your iPhone, iPad or Mac. Enter it here:");
         if (string.IsNullOrWhiteSpace(code)) return false;
 
         using var validate = await TwoFactorRequestAsync(HttpMethod.Get, "https://gsa.apple.com/grandslam/GsService2/validate", dsid, idms, ct);
@@ -192,18 +192,18 @@ public sealed class GsaAuth
         {
             var dict = Plist.ParseDict(bytes);
             var ec = (dict.Dict("Status") ?? dict).Int("ec") ?? 0;
-            if (ec != 0) throw new UserException("Ověřovací kód nebyl přijat. Zkus to znovu.");
+            if (ec != 0) throw new UserException("The verification code wasn't accepted. Try again.");
         }
         catch (FormatException)
         {
-            if (!resp.IsSuccessStatusCode) throw new UserException("Ověřovací kód nebyl přijat. Zkus to znovu.");
+            if (!resp.IsSuccessStatusCode) throw new UserException("The verification code wasn't accepted. Try again.");
         }
         return true;
     }
 
     private async Task<bool> SmsAsync(string dsid, string idms, TwoFactorPrompt prompt, CancellationToken ct)
     {
-        Log.Write("Apple vyžaduje ověření SMS – posílám kód na důvěryhodné telefonní číslo.");
+        Log.Write("Apple requires SMS verification – sending a code to your trusted phone number.");
         var body = new JsonObject { ["phoneNumber"] = new JsonObject { ["id"] = 1 }, ["mode"] = "sms" };
         using (var send = await TwoFactorRequestAsync(HttpMethod.Put, "https://gsa.apple.com/auth/verify/phone/", dsid, idms, ct))
         {
@@ -211,10 +211,10 @@ public sealed class GsaAuth
             send.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
             using var r = await Http.Client.SendAsync(send, ct);
             if (!r.IsSuccessStatusCode)
-                throw new UserException($"Apple nedokázal poslat SMS ({(int)r.StatusCode}).");
+                throw new UserException($"Apple couldn't send the SMS ({(int)r.StatusCode}).");
         }
 
-        var code = await prompt("Přišla ti SMS se šestimístným kódem. Zadej ho sem:");
+        var code = await prompt("You got an SMS with a six-digit code. Enter it here:");
         if (string.IsNullOrWhiteSpace(code)) return false;
 
         body["securityCode"] = new JsonObject { ["code"] = code.Trim() };
@@ -223,7 +223,7 @@ public sealed class GsaAuth
         verify.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         using var resp = await Http.Client.SendAsync(verify, ct);
         if (!resp.IsSuccessStatusCode)
-            throw new UserException("SMS kód nebyl přijat. Zkus to znovu.");
+            throw new UserException("The SMS code wasn't accepted. Try again.");
         return true;
     }
 
@@ -231,10 +231,10 @@ public sealed class GsaAuth
 
     private async Task<AppleSession> FetchXcodeTokenAsync(string appleId, Dictionary<string, object> spd, CancellationToken ct)
     {
-        var dsid = spd.Str("adsid") ?? throw new UserException("Apple nevrátil adsid.");
-        var idms = spd.Str("GsIdmsToken") ?? throw new UserException("Apple nevrátil GsIdmsToken.");
-        var sk = spd.Data("sk") ?? throw new UserException("Apple nevrátil sk.");
-        var c = spd.Data("c") ?? throw new UserException("Apple nevrátil c.");
+        var dsid = spd.Str("adsid") ?? throw new UserException("Apple returned no adsid.");
+        var idms = spd.Str("GsIdmsToken") ?? throw new UserException("Apple returned no GsIdmsToken.");
+        var sk = spd.Data("sk") ?? throw new UserException("Apple returned no sk.");
+        var c = spd.Data("c") ?? throw new UserException("Apple returned no c.");
 
         var checksum = HMACSHA256.HashData(sk, Encoding.UTF8.GetBytes("apptokens" + dsid + XcodeApp));
         var resp = await GsaRequestAsync(new Dictionary<string, object>
@@ -248,19 +248,19 @@ public sealed class GsaAuth
         }, ct);
         CheckStatus(resp);
 
-        var et = resp.Data("et") ?? throw new UserException("Apple nevrátil token pro Xcode.");
+        var et = resp.Data("et") ?? throw new UserException("Apple returned no Xcode token.");
         var plain = DecryptGcm(et, sk);
-        var tokens = Plist.ParseDict(plain).Dict("t")?.Dict(XcodeApp) ?? throw new UserException("Token pro Xcode chybí v odpovědi.");
-        var token = tokens.Str("token") ?? throw new UserException("Token pro Xcode je prázdný.");
+        var tokens = Plist.ParseDict(plain).Dict("t")?.Dict(XcodeApp) ?? throw new UserException("The Xcode token is missing from the response.");
+        var token = tokens.Str("token") ?? throw new UserException("The Xcode token is empty.");
         var expiry = tokens.Int("expiry") is long ms ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime : DateTime.UtcNow.AddHours(12);
-        Log.Write($"Přihlášeno jako {appleId}.");
+        Log.Write($"Signed in as {appleId}.");
         return new AppleSession(appleId, dsid, token, expiry);
     }
 
     /// <summary>"XYZ" header (3 bytes, also the AAD) + 16-byte IV + AES-256-GCM ciphertext and tag.</summary>
     internal static byte[] DecryptGcm(byte[] data, byte[] key)
     {
-        if (data.Length < 3 + 16 + 16) throw new UserException("Šifrovaný token je příliš krátký.");
+        if (data.Length < 3 + 16 + 16) throw new UserException("Encrypted token is too short.");
         var header = data[..3];
         var iv = data[3..19];
         var ciphertext = data[19..];
@@ -309,11 +309,11 @@ internal sealed class SrpClient
     public byte[] ProcessChallenge(byte[] salt, byte[] bBytes, byte[] passwordKey)
     {
         var B = FromBytes(bBytes);
-        if (B % N == 0) throw new UserException("Neplatná odpověď serveru (B).");
+        if (B % N == 0) throw new UserException("Invalid server response (B).");
 
         var k = FromBytes(H(Bytes(N), Pad(G)));
         var u = FromBytes(H(Pad(_A), Pad(B)));
-        if (u == 0) throw new UserException("Neplatná odpověď serveru (u).");
+        if (u == 0) throw new UserException("Invalid server response (u).");
         var x = FromBytes(H(salt, H(Encoding.UTF8.GetBytes(":"), passwordKey)));
 
         var gx = BigInteger.ModPow(G, x, N);

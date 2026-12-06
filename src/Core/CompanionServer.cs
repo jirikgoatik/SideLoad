@@ -44,12 +44,12 @@ public sealed class CompanionServer
         catch (Exception ex)
         {
             _listener = null;
-            Log.Write($"Spojení s iPhone aplikací nejde spustit (port {s.CompanionPort}): {ex.Message}");
+            Log.Write($"Can't start the iPhone app link (port {s.CompanionPort}): {ex.Message}");
             return;
         }
         _cts = new CancellationTokenSource();
         _ = AcceptLoopAsync(_listener, _cts.Token);
-        Log.Write($"Čekám na SideLoad v iPhonu na portu {s.CompanionPort} ({string.Join(", ", MobileCompanion.LocalAddresses())}).");
+        Log.Write($"Waiting for SideLoad on iPhone on port {s.CompanionPort} ({string.Join(", ", MobileCompanion.LocalAddresses())}).");
     }
 
     public void Stop()
@@ -88,17 +88,17 @@ public sealed class CompanionServer
             if (!req.Headers.TryGetValue("x-sideload-token", out var given) ||
                 !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(token)))
             {
-                await WriteJsonAsync(stream, 401, new { error = "Neplatný klíč. Nainstaluj SideLoad do iPhonu znovu z tohoto počítače." }, ct);
+                await WriteJsonAsync(stream, 401, new { error = "Invalid key. Install SideLoad to the iPhone again from this computer." }, ct);
                 return;
             }
 
             await RouteAsync(req, stream, ct);
         }
         catch (UserException ex) { await TryWriteError(stream, 400, ex.Message, ct); }
-        catch (OperationCanceledException) { await TryWriteError(stream, 400, "Zrušeno v počítači.", ct); }
+        catch (OperationCanceledException) { await TryWriteError(stream, 400, "Cancelled on the computer.", ct); }
         catch (Exception ex)
         {
-            Log.Write($"iPhone požadavek selhal: {ex.Message}");
+            Log.Write($"iPhone request failed: {ex.Message}");
             await TryWriteError(stream, 500, ex.Message, ct);
         }
     }
@@ -130,7 +130,7 @@ public sealed class CompanionServer
             case ("GET", "/api/ipa"):
             {
                 var app = FindApp(Q("bundleId"), Q("udid"));
-                if (!File.Exists(app.IpaPath)) throw new UserException($"Počítač už nemá .ipa pro {app.Name}.");
+                if (!File.Exists(app.IpaPath)) throw new UserException($"The computer no longer has the .ipa for {app.Name}.");
                 await using var fs = File.OpenRead(app.IpaPath);
                 await WriteHeadAsync(stream, 200, "application/octet-stream", fs.Length, ct);
                 await fs.CopyToAsync(stream, ct);
@@ -141,7 +141,7 @@ public sealed class CompanionServer
             {
                 var app = FindApp(Q("bundleId"), Q("udid"));
                 var device = await RequireDeviceAsync(Q("udid"));
-                await _host.RunAsync($"Obnovuji {app.Name} (požadavek z iPhonu)…",
+                await _host.RunAsync($"Refreshing {app.Name} (requested from iPhone)…",
                     (p, c) => svc.RefreshAsync(app, device, _host.Prompts, p, c));
                 var updated = svc.Apps.FirstOrDefault(a => a.BundleId == app.BundleId && a.DeviceUdid == app.DeviceUdid) ?? app;
                 await WriteJsonAsync(stream, 200, new { ok = true, expires = Iso(updated.ExpiresUtc) }, ct);
@@ -157,7 +157,7 @@ public sealed class CompanionServer
                 await using (var fs = File.Create(file)) await CopyBodyAsync(req, fs, ct);
                 try
                 {
-                    await _host.RunAsync($"Instaluji {name} (požadavek z iPhonu)…",
+                    await _host.RunAsync($"Installing {name} (requested from iPhone)…",
                         (p, c) => svc.InstallAsync(file, device, _host.Prompts, p, c));
                 }
                 finally { try { File.Delete(file); } catch { } }
@@ -193,7 +193,7 @@ public sealed class CompanionServer
             }
 
             default:
-                await WriteJsonAsync(stream, 404, new { error = "Neznámý požadavek." }, ct);
+                await WriteJsonAsync(stream, 404, new { error = "Unknown request." }, ct);
                 return;
         }
     }
@@ -201,11 +201,11 @@ public sealed class CompanionServer
     private InstalledApp FindApp(string bundleId, string udid) =>
         _host.Service.Apps.FirstOrDefault(a => string.Equals(a.BundleId, bundleId, StringComparison.OrdinalIgnoreCase)
                                                && (udid.Length == 0 || string.Equals(a.DeviceUdid, udid, StringComparison.OrdinalIgnoreCase)))
-        ?? throw new UserException("Tuhle aplikaci počítač nezná.");
+        ?? throw new UserException("The computer doesn't know this app.");
 
     private async Task<IosDevice> RequireDeviceAsync(string udid) =>
         await _host.FindDeviceAsync(udid)
-        ?? throw new UserException("Počítač iPhone nevidí. Připoj ho kabelem, nebo nech iPhone odemčený ve stejné Wi-Fi (Wi-Fi synchronizace je zapnutá).");
+        ?? throw new UserException("The computer can't see the iPhone. Connect it with a cable, or keep the iPhone unlocked on the same Wi-Fi (Wi-Fi sync is on).");
 
     private static string Iso(DateTime utc) => utc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
@@ -251,7 +251,7 @@ public sealed class CompanionServer
         while (left > 0)
         {
             int n = await req.Body.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, left)), ct);
-            if (n == 0) throw new UserException("Přenos z iPhonu se přerušil.");
+            if (n == 0) throw new UserException("Transfer from iPhone was interrupted.");
             await target.WriteAsync(buf.AsMemory(0, n), ct);
             left -= n;
         }
