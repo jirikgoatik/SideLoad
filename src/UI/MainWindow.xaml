@@ -93,17 +93,17 @@
                     </Border>
                     <StackPanel>
                         <RadioButton x:Name="NavInstall" Style="{StaticResource Nav}" GroupName="nav" IsChecked="True" Checked="Nav_Checked" Tag="PageInstall">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Width="28" FontSize="15"/><TextBlock Text="Install" VerticalAlignment="Center"/></StackPanel>
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE896;" Width="28" FontSize="15" TextAlignment="Center"/><TextBlock Text="Install" VerticalAlignment="Center"/></StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavApps" Style="{StaticResource Nav}" GroupName="nav" Checked="Nav_Checked" Tag="PageApps">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE71D;" Width="28" FontSize="15"/><TextBlock Text="My apps" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE71D;" Width="28" FontSize="15" TextAlignment="Center"/><TextBlock Text="My apps" VerticalAlignment="Center"/>
                                 <Border x:Name="AppsCountBadge" Background="{DynamicResource Card}" CornerRadius="9" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
                                     <TextBlock x:Name="AppsCount" FontSize="11" Foreground="{DynamicResource Muted}"/>
                                 </Border>
                             </StackPanel>
                         </RadioButton>
                         <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" GroupName="nav" Checked="Nav_Checked" Tag="PageSettings">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE713;" Width="28" FontSize="15"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel>
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE713;" Width="28" FontSize="15" TextAlignment="Center"/><TextBlock Text="Settings" VerticalAlignment="Center"/></StackPanel>
                         </RadioButton>
                     </StackPanel>
                 </Grid>
