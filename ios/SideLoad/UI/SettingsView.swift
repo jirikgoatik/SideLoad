@@ -196,6 +196,9 @@ struct AccountView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onAppear { appleId = model.settings.appleId }
+            .codeSheets(model)
+            // signed in: nothing left to do here
+            .onChange(of: model.session != nil) { signedIn in if signedIn { dismiss() } }
         }
     }
 

@@ -45,14 +45,8 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, 58) }
         .sheet(isPresented: $showAccount) { AccountView() }
-        .sheet(isPresented: Binding(get: { model.twoFactorRequest != nil }, set: { if !$0 && model.twoFactorRequest != nil { model.answerTwoFactor(nil) } })) {
-            CodeSheet(title: "Verification code", message: model.twoFactorRequest ?? "", length: 6) { model.answerTwoFactor($0) }
-        }
-        .sheet(isPresented: Binding(get: { model.pinRequest }, set: { if !$0 && model.pinRequest { model.answerPIN(nil) } })) {
-            CodeSheet(title: "Pair iPhone",
-                      message: "Your iPhone is showing a code for pairing with SideLoad. Type it here (only needed once).",
-                      length: 6) { model.answerPIN($0) }
-        }
+        // a sheet can't open over another one from here: while Account is open, it shows the code sheets itself
+        .codeSheets(model, enabled: !showAccount)
         .alert("SideLoad", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.alert ?? "") }
@@ -63,6 +57,23 @@ struct RootView: View {
             Button { showAccount = true } label: { AvatarView(text: model.settings.appleId, size: 32) }
                 .accessibilityLabel("Account")
         }
+    }
+}
+
+extension View {
+    /// The 2FA code and pairing PIN sheets, attached to whichever screen is frontmost.
+    func codeSheets(_ model: AppModel, enabled: Bool = true) -> some View {
+        self
+            .sheet(isPresented: Binding(get: { enabled && model.twoFactorRequest != nil },
+                                        set: { if !$0 && model.twoFactorRequest != nil { model.answerTwoFactor(nil) } })) {
+                CodeSheet(title: "Verification code", message: model.twoFactorRequest ?? "", length: 6) { model.answerTwoFactor($0) }
+            }
+            .sheet(isPresented: Binding(get: { enabled && model.pinRequest },
+                                        set: { if !$0 && model.pinRequest { model.answerPIN(nil) } })) {
+                CodeSheet(title: "Pair iPhone",
+                          message: "Your iPhone is showing a code for pairing with SideLoad. Type it here (only needed once).",
+                          length: 6) { model.answerPIN($0) }
+            }
     }
 }
 
