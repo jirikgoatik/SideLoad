@@ -178,7 +178,7 @@ struct AccountView: View {
                             .disabled(appleId.isEmpty || password.isEmpty || model.isBusy)
                             if model.hasPassword || model.session != nil {
                                 Button("Sign out", role: .destructive) { model.signOut() }
-                                    .frame(maxWidth: .infinity)
+                                    .buttonStyle(PrimaryButtonStyle(tint: Palette.bad))
                             }
                         }
                     }

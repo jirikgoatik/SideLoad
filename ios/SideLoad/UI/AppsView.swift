@@ -87,6 +87,9 @@ struct AppRow: View {
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
                     ExpiryView(expires: app.expires).padding(.top, 2)
                 }
+                Button("REFRESH") { model.refresh(app) }
+                    .buttonStyle(PillButtonStyle())
+                    .disabled(model.isBusy)
                 Menu {
                     Button { model.refresh(app) } label: { Label("Refresh on iPhone", systemImage: "iphone") }
                     if model.isLinkedToPC {
@@ -96,11 +99,8 @@ struct AppRow: View {
                     }
                     Button(role: .destructive) { model.remove(app) } label: { Label("Uninstall", systemImage: "trash") }
                 } label: {
-                    Text("REFRESH")
-                } primaryAction: {
-                    model.refresh(app)
+                    MoreButtonLabel()
                 }
-                .buttonStyle(PillButtonStyle())
                 .disabled(model.isBusy)
             }
         }
@@ -119,16 +119,20 @@ struct SelfRow: View {
                     if let exp = selfExpiry { ExpiryView(expires: exp).padding(.top, 2) }
                     else { Text("This app").font(.system(size: 12)).foregroundStyle(Palette.muted) }
                 }
-                Menu {
-                    Button { model.refreshSelf() } label: { Label("Refresh on iPhone", systemImage: "iphone") }
-                    if model.isLinkedToPC, let id = Bundle.main.bundleIdentifier {
+                Button("REFRESH") { model.refreshSelf() }
+                    .buttonStyle(PillButtonStyle())
+                    .disabled(model.isBusy)
+                if model.isLinkedToPC, let id = Bundle.main.bundleIdentifier {
+                    Menu {
+                        Button { model.refreshSelf() } label: { Label("Refresh on iPhone", systemImage: "iphone") }
                         Button { model.refreshViaPC(bundleId: id, name: "SideLoad") } label: {
                             Label("Refresh via computer", systemImage: "desktopcomputer")
                         }.disabled(model.pcName == nil)
+                    } label: {
+                        MoreButtonLabel()
                     }
-                } label: { Text("REFRESH") } primaryAction: { model.refreshSelf() }
-                .buttonStyle(PillButtonStyle())
-                .disabled(model.isBusy)
+                    .disabled(model.isBusy)
+                }
             }
         }
     }
@@ -138,5 +142,18 @@ struct SelfRow: View {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
               let d = try? Data(contentsOf: url), let p = try? ProvisioningProfile(d) else { return nil }
         return p.expires
+    }
+}
+import SwiftUI
+
+/// The round "…" next to REFRESH.
+struct MoreButtonLabel: View {
+    var body: some View {
+        Image(systemName: "ellipsis")
+            .font(.system(size: 14, weight: .bold))
+            .foregroundStyle(Palette.accent)
+            .frame(width: 30, height: 30)
+            .liquidGlass(in: Circle(), tint: Palette.accent.opacity(0.14), interactive: true, fallback: Palette.accent.opacity(0.12))
+            .contentShape(Circle())
     }
 }

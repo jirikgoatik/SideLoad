@@ -33,6 +33,34 @@ extension Color {
     }
 }
 
+// MARK: - Liquid Glass
+
+extension View {
+    /// Liquid Glass on iOS 26 and later; the flat fill (or material) the app used before on older systems.
+    @ViewBuilder
+    func liquidGlass<S: Shape, F: ShapeStyle>(in shape: S, tint: Color? = nil, interactive: Bool = false, fallback: F) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(Self.glass(tint: tint, interactive: interactive), in: shape)
+        } else {
+            self.background(fallback, in: shape)
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private static func glass(tint: Color?, interactive: Bool) -> Glass {
+        var g = Glass.regular
+        if let tint { g = g.tint(tint) }
+        if interactive { g = g.interactive() }
+        return g
+    }
+
+    /// iOS 26: the tab bar shrinks while scrolling down, like the system apps.
+    @ViewBuilder
+    func minimizingTabBar() -> some View {
+        if #available(iOS 26.0, *) { self.tabBarMinimizeBehavior(.onScrollDown) } else { self }
+    }
+}
+
 // MARK: - building blocks
 
 /// Rounded card with the hairline stroke, like the PC app's CardBox.
@@ -60,7 +88,7 @@ struct SectionLabel: View {
     }
 }
 
-/// Primary pill button with the 0.97 press scale.
+/// Primary button (tinted glass on iOS 26) with the 0.97 press scale. Same shape for Sign in and Sign out.
 struct PrimaryButtonStyle: ButtonStyle {
     var tint: Color = Palette.accent
     @Environment(\.isEnabled) private var enabled
@@ -69,7 +97,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(tint.opacity(enabled ? 1 : 0.4), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .liquidGlass(in: RoundedRectangle(cornerRadius: 13, style: .continuous), tint: tint.opacity(enabled ? 1 : 0.4),
+                         interactive: true, fallback: tint.opacity(enabled ? 1 : 0.4))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 1), value: configuration.isPressed)
     }
@@ -81,7 +110,7 @@ struct SecondaryButtonStyle: ButtonStyle {
             .font(.system(size: 15, weight: .medium))
             .foregroundStyle(Palette.accent)
             .padding(.horizontal, 16).frame(minHeight: 40)
-            .background(Palette.accent.opacity(0.12), in: Capsule())
+            .liquidGlass(in: Capsule(), tint: Palette.accent.opacity(0.14), interactive: true, fallback: Palette.accent.opacity(0.12))
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 1), value: configuration.isPressed)
     }
@@ -94,7 +123,7 @@ struct PillButtonStyle: ButtonStyle {
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(Palette.accent)
             .padding(.horizontal, 14).frame(height: 30)
-            .background(Palette.accent.opacity(0.12), in: Capsule())
+            .liquidGlass(in: Capsule(), tint: Palette.accent.opacity(0.14), interactive: true, fallback: Palette.accent.opacity(0.12))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.spring(response: 0.2, dampingFraction: 1), value: configuration.isPressed)
     }

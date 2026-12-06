@@ -43,7 +43,8 @@ struct RootView: View {
             NavigationStack { SettingsView().toolbar { accountButton } }
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
         }
-        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 58) }
+        .minimizingTabBar()
+        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 64) }
         .sheet(isPresented: $showAccount) { AccountView() }
         // a sheet can't open over another one from here: while Account is open, it shows the code sheets itself
         .codeSheets(model, enabled: !showAccount)
@@ -117,9 +118,8 @@ struct ToastView: View {
                 }
             }
             .padding(14)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.cardStroke))
-            .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+            .liquidGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous), fallback: .regularMaterial)
+            .shadow(color: .black.opacity(0.14), radius: 18, y: 6)
             .padding(.horizontal, 16)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }

@@ -83,7 +83,11 @@ final class AppModel: ObservableObject {
         guard pcName != nil, !udid.isEmpty, !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
-        do { try await syncWithPC() } catch { Log.write("Sync with computer: \(error.localizedDescription)") }
+        // its own task: leaving the screen or ending pull-to-refresh must not cancel half-done copies
+        let result = await Task { () -> Error? in
+            do { try await self.syncWithPC(); return nil } catch { return error }
+        }.value
+        if let result { Log.write("Sync with computer: \(result.localizedDescription)") }
     }
 
     private func syncWithPC() async throws {
@@ -426,7 +430,8 @@ final class AppModel: ObservableObject {
     // MARK: running work with the toast
 
     private func run(_ title: String, _ body: @escaping (AppModel, @escaping (Double, String) -> Void) async throws -> Void) {
-        guard !isBusy else { return }
+        guard !isBusy else { Log.write("Busy, ignored: \(title)"); return }
+        Log.write(title)
         withAnimation(.spring(response: 0.4, dampingFraction: 1)) { activity = Activity(title: title, progress: 0, state: .working) }
         work = Task {
             let progress: (Double, String) -> Void = { [weak self] p, text in
