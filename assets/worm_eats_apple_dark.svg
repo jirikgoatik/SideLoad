@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="480" height="480">
+  <animate attributeName="viewBox" values="0 0 120 120;0 0 120 120;-6 22 46 46;-6 22 46 46" keyTimes="0;0.62;0.86;1" dur="2s" fill="freeze" calcMode="spline" keySplines="0 0 1 1;0.45 0 0.55 1;0 0 1 1"/>
+  <rect x="-50" y="-50" width="220" height="220" fill="#0F0F12"/>
+  <!-- worm, behind the apple: mirrored, half-size copy of the icon -->
+  <g transform="translate(36 48)">
+    <animateTransform attributeName="transform" type="translate" values="36 48;36 48;-2 20;-2 20" keyTimes="0;0.12;0.6;1" dur="2s" fill="freeze" calcMode="spline" keySplines="0 0 1 1;0.4 0 0.6 1;0 0 1 1"/>
+    <g transform="translate(60 0) scale(-0.5 0.5)"><g fill="none" stroke="#A98BFF" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="92" r="7" stroke-width="4"/><circle cx="44" cy="80" r="7" stroke-width="4"/><circle cx="58" cy="74" r="7" stroke-width="4"/><circle cx="72" cy="80" r="7" stroke-width="4"/><circle cx="82" cy="88" r="7" stroke-width="4"/><circle cx="88" cy="74" r="7" stroke-width="4"/><circle cx="90" cy="58" r="6" stroke-width="4"/><circle cx="96" cy="38" r="17" stroke-width="5" fill="#0F0F12"/><path d="M90 22C91 16 95 13 100 11" stroke-width="3"/><circle cx="101" cy="10" r="2.5" fill="#A98BFF" stroke="none"/><circle cx="89" cy="35" r="3.5" fill="#A98BFF" stroke="none"/><circle cx="103" cy="35" r="3.5" fill="#A98BFF" stroke="none"/><path d="M82 45L86 44" stroke-width="2.5"/><path d="M106 45L110 44" stroke-width="2.5"/><path d="M91 45Q96 50 101 45" stroke-width="2.5"/></g></g>
+  </g>
+  <!-- apple, already bitten -->
+  <g stroke="#0A84FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M23.713 74.997C26.949 93.812 39.893 108 50 108C55 108 56 105 60 105C64 105 65 108 70 108C82 108 98 88 97 64C96 34 70 32 60 42C52.005 34.005 33.783 33.680 26.286 49.203C32.971 50.396 37.611 56.534 36.937 63.291C36.263 70.048 30.502 75.147 23.713 74.997Z" fill="#172A4D"/>
+    <path d="M60 42C59 34 60 28 63 24" fill="none"/>
+    <path d="M62 30C67 22 77 21 82 25C76 32 68 34 62 30Z" fill="#24467F"/>
+  </g>
+</svg>

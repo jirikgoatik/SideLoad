@@ -5,14 +5,23 @@ import UniformTypeIdentifiers
 struct SideLoadApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+    @State private var splash = true
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            ZStack {
+                RootView()
+                if splash { SplashView { splash = false }.zIndex(1) }
+            }
                 .environmentObject(model)
                 .environmentObject(Log.shared)
                 .tint(Palette.accent)
                 .onOpenURL { url in
+                    // callbacks from the "Start LocalDevVPN" shortcut
+                    if url.scheme == "sideload" {
+                        model.handleVPNCallback(success: url.host == "vpn")
+                        return
+                    }
                     // .ipa shared from Files/Safari ("Open in SideLoad")
                     guard url.pathExtension.lowercased() == "ipa" else { return }
                     let local = Paths.temp.appendingPathComponent(url.lastPathComponent)
@@ -23,7 +32,7 @@ struct SideLoadApp: App {
                 }
         }
         .onChange(of: phase) { p in
-            if p == .active { Task { await model.refreshPCState() } }
+            if p == .active { model.checkVPN(); Task { await model.refreshPCState() } }
         }
     }
 }
@@ -46,6 +55,9 @@ struct RootView: View {
         .minimizingTabBar()
         .overlay(alignment: .bottom) { ToastView().padding(.bottom, 64) }
         .sheet(isPresented: $showAccount) { AccountView() }
+        .sheet(isPresented: Binding(get: { model.showVPNGuide && !showAccount }, set: { if !$0 { model.guideClosed(continueAnyway: false) } })) {
+            VPNGuideView()
+        }
         // a sheet can't open over another one from here: while Account is open, it shows the code sheets itself
         .codeSheets(model, enabled: !showAccount)
         .alert("SideLoad", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {

@@ -24,9 +24,28 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
     private bool _busy;
     private bool _pollingDevices;
 
+    /// <summary>Plays the worm-eats-apple start screen (off for --snapshot).</summary>
+    public static bool ShowSplash { get; set; } = true;
+
+    private void AddLogoAndSplash()
+    {
+        // sidebar tile: the white worm from the app icon, placed like in assets\worm_icon.svg
+        var worm = Splash.Worm(Brushes.White, weight: 1.6);
+        worm.RenderTransform = new MatrixTransform(0.72, 0, 0, 0.72, 60 - 69 * 0.72, 61 - 53.25 * 0.72);
+        LogoWorm.Child = new Canvas { Width = 120, Height = 120, Children = { worm } };
+
+        if (!ShowSplash) return;
+        var splash = new Splash();
+        Grid.SetColumnSpan(splash, 2);
+        Panel.SetZIndex(splash, 100);
+        RootGrid.Children.Add(splash);
+        splash.Done += () => RootGrid.Children.Remove(splash);
+    }
+
     public MainWindow()
     {
         InitializeComponent();
+        AddLogoAndSplash();
         _svc = new SideloadService(Settings.Load());
 
         SourceInitialized += (_, _) => Theme.ApplyBackdrop(this);

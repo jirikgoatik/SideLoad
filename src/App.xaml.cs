@@ -28,6 +28,7 @@ public partial class App : Application
         var themeArg = Array.IndexOf(e.Args, "--theme");
         if (themeArg >= 0 && themeArg + 1 < e.Args.Length) UI.Theme.Override = e.Args[themeArg + 1];
         UI.Theme.Init();
+        UI.MainWindow.ShowSplash = !e.Args.Contains("--snapshot");
         var window = new UI.MainWindow();
         window.Show();
 

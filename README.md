@@ -1,3 +1,5 @@
+<img src="assets/worm_icon.svg" width="96" alt="SideLoad icon">
+
 # SideLoad
 
 A Windows app for installing .ipa files on an iPhone, similar to AltServer and SideStore. Written in C# and WPF (.NET 8). It comes with an iPhone companion app (SwiftUI) that can install and refresh apps on its own, or through the PC.
@@ -19,6 +21,7 @@ To connect an iPhone, the Apple Mobile Device service must be running. It comes 
 - Built by GitHub Actions (`.github/workflows/ios.yml`) as an unsigned `SideLoad-iOS.ipa` artifact.
 - Install it with the PC app: SideLoad embeds the pairing file, your certificate and a link to the PC (port 51888, same Wi-Fi) into it.
 - On the iPhone it signs apps with zsign and installs them through LocalDevVPN (App Store) and the idevice library, so no PC is needed. It can also ask the PC to refresh or install an app.
+- LocalDevVPN has no URL scheme, so SideLoad can't switch it on by itself. When it's off, SideLoad shows how to turn it on and carries on once the tunnel is up. For one tap, make a Shortcuts shortcut named "Start LocalDevVPN" with LocalDevVPN's "Start LocalDevVPN" action and turn on "I made the shortcut" in that screen.
 
 ## Free Apple ID limits
 3 active apps per device, 10 App IDs per 7 days and at most 2 development certificates. When certificates run out, SideLoad offers to revoke the old ones. Apps installed through AltStore/SideStore will then stop working.

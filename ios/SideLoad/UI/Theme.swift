@@ -170,13 +170,13 @@ struct StatusDot: View {
     var body: some View { Circle().fill(color).frame(width: 8, height: 8) }
 }
 
-/// The brand mark: gradient rounded square with the download arrow.
+/// The brand mark: the white worm on the gradient rounded square, like the app icon.
 struct LogoMark: View {
     var size: CGFloat = 28
     var body: some View {
         RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
             .fill(Palette.logo)
             .frame(width: size, height: size)
-            .overlay(Image(systemName: "arrow.down").font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(.white))
+            .overlay(WormMark(size: size))
     }
 }

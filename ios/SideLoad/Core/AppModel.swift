@@ -21,6 +21,8 @@ final class AppModel: ObservableObject {
     @Published var twoFactorRequest: String?             // shows the code sheet
     @Published var pinRequest = false                    // shows the pairing PIN sheet
     @Published var alert: String?
+    @Published private(set) var vpnOn = VPN.isOn
+    @Published var showVPNGuide = false                  // "turn on LocalDevVPN" sheet
 
     let pc = PCLink()
     private lazy var anisette = Anisette(settings: settings) { [weak self] id in
@@ -29,6 +31,9 @@ final class AppModel: ObservableObject {
     private var twoFactorContinuation: CheckedContinuation<String?, Never>?
     private nonisolated let pinChannel = PinChannel()
     private var work: Task<Void, Never>?
+    private var vpnPending: (title: String, body: Work)?
+    private var vpnPoll: Timer?
+    typealias Work = (AppModel, @escaping (Double, String) -> Void) async throws -> Void
 
     var udid: String { Keychain.string("device.udid") ?? PairingStore.udid ?? "" }
     var deviceName: String { UIDevice.current.name }
@@ -231,13 +236,13 @@ final class AppModel: ObservableObject {
     // MARK: install / refresh on the iPhone
 
     func install(ipa url: URL) {
-        run("Installing…") { model, progress in
+        onDevice("Installing…") { model, progress in
             try await model.installCore(ipa: url, progress: progress)
         }
     }
 
     func refresh(_ app: InstalledApp) {
-        run("Refreshing \(app.name)…") { model, progress in
+        onDevice("Refreshing \(app.name)…") { model, progress in
             try await model.installCore(ipa: app.ipaURL, progress: progress, existing: app)
         }
     }
@@ -245,14 +250,14 @@ final class AppModel: ObservableObject {
     func refreshAll() {
         let due = apps.filter { $0.remaining < Double(settings.refreshDaysBefore) * 86400 }
         guard !due.isEmpty else { alert = "All apps are valid for at least \(settings.refreshDaysBefore) more days."; return }
-        run("Refreshing \(due.count) apps…") { model, progress in
+        onDevice("Refreshing \(due.count) apps…") { model, progress in
             for app in due { try await model.installCore(ipa: app.ipaURL, progress: progress, existing: app) }
         }
     }
 
     /// SideLoad itself: packs its own bundle (with the PC's config inside) and re-signs it.
     func refreshSelf() {
-        run("Refreshing SideLoad…") { model, progress in
+        onDevice("Refreshing SideLoad…") { model, progress in
             let ipa = Paths.ipas.appendingPathComponent("SideLoad-self.ipa")
             progress(0.02, "Packing SideLoad…")
             try await Task.detached { try IPA.packSelf(to: ipa) }.value
@@ -261,7 +266,7 @@ final class AppModel: ObservableObject {
     }
 
     func remove(_ app: InstalledApp) {
-        run("Uninstalling \(app.name)…") { model, _ in
+        onDevice("Uninstalling \(app.name)…") { model, _ in
             try await model.deviceLink().uninstall(bundleId: app.bundleId)
             model.apps.removeAll { $0.id == app.id }
             InstalledApp.saveAll(model.apps)
@@ -427,9 +432,66 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: LocalDevVPN
+
+    /// Work that talks to this iPhone needs LocalDevVPN: when it's off, ask for it first and
+    /// carry on by itself as soon as the tunnel is up.
+    private func onDevice(_ title: String, _ body: @escaping Work) {
+        guard !isBusy else { Log.write("Busy, ignored: \(title)"); return }
+        checkVPN()
+        if vpnOn { run(title, body); return }
+        Log.write("LocalDevVPN is off; waiting for it before: \(title)")
+        vpnPending = (title, body)
+        showVPNGuide = true
+        if VPN.hasShortcut { VPN.runShortcut() }
+    }
+
+    func checkVPN() {
+        vpnOn = VPN.isOn
+        guard vpnOn else { return }
+        vpnPoll?.invalidate(); vpnPoll = nil
+        if showVPNGuide { showVPNGuide = false }
+        if let p = vpnPending {
+            vpnPending = nil
+            Log.write("LocalDevVPN is on.")
+            run(p.title, p.body)
+        }
+    }
+
+    /// The Turn On button: runs the shortcut when there is one, otherwise shows the guide.
+    func turnOnVPN() {
+        if VPN.hasShortcut { VPN.runShortcut() } else { showVPNGuide = true }
+    }
+
+    /// While the guide is open, watch for the tunnel (the user switches apps and comes back).
+    func guideAppeared() {
+        vpnPoll?.invalidate()
+        vpnPoll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkVPN() }
+        }
+    }
+
+    func guideClosed(continueAnyway: Bool) {
+        vpnPoll?.invalidate(); vpnPoll = nil
+        showVPNGuide = false
+        guard let p = vpnPending else { return }
+        vpnPending = nil
+        if continueAnyway { run(p.title, p.body) } else { Log.write("Cancelled, LocalDevVPN wasn't on: \(p.title)") }
+    }
+
+    /// sideload://vpn and sideload://vpn-failed, the Shortcuts app's callbacks.
+    func handleVPNCallback(success: Bool) {
+        checkVPN()
+        if !vpnOn {
+            if success { Log.write("Shortcut ran, but no VPN is up yet.") }
+            else { Log.write("The \(VPN.shortcutName) shortcut didn't run.") }
+            showVPNGuide = true
+        }
+    }
+
     // MARK: running work with the toast
 
-    private func run(_ title: String, _ body: @escaping (AppModel, @escaping (Double, String) -> Void) async throws -> Void) {
+    private func run(_ title: String, _ body: @escaping Work) {
         guard !isBusy else { Log.write("Busy, ignored: \(title)"); return }
         Log.write(title)
         withAnimation(.spring(response: 0.4, dampingFraction: 1)) { activity = Activity(title: title, progress: 0, state: .working) }

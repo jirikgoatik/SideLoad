@@ -1,6 +1,6 @@
 import Foundation
 
-/// An error whose message is meant for the user (Czech), like UserException on the PC side.
+/// An error whose message is meant for the user, like UserException on the PC side.
 struct UserError: LocalizedError {
     let message: String
     init(_ message: String) { self.message = message }

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="SideLoad" Width="1120" Height="740" MinWidth="900" MinHeight="580"
         Foreground="{DynamicResource Text}" FontFamily="{StaticResource TextFont}"
-        WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True" Icon="pack://application:,,,/SideLoad.ico"
         AllowDrop="True" Drop="Window_Drop" DragOver="Window_DragOver" DragLeave="Window_DragLeave">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="44" GlassFrameThickness="-1" ResizeBorderThickness="6" UseAeroCaptionButtons="True" CornerRadius="0"/>
@@ -35,7 +35,7 @@
                                 <GradientStop Color="#8E5CFF" Offset="1"/>
                             </LinearGradientBrush>
                         </Border.Background>
-                        <TextBlock Text="&#xE896;" Style="{StaticResource Icon}" FontSize="14" Foreground="White" HorizontalAlignment="Center"/>
+                        <Viewbox x:Name="LogoWorm"/>
                     </Border>
                     <TextBlock Text="SideLoad" FontFamily="{StaticResource DisplayFont}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,0"/>
                 </StackPanel>

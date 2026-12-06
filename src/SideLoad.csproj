@@ -10,6 +10,7 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <AssemblyTitle>SideLoad</AssemblyTitle>
+    <ApplicationIcon>SideLoad.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -19,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="SideLoad.ico" />
     <None Include="..\tools\zsign\zsign.exe" Link="tools\zsign\zsign.exe" CopyToOutputDirectory="PreserveNewest" />
     <!-- the iPhone app from CI (release-ios\), shipped so the device card can install it offline -->
     <None Include="..\release-ios\SideLoad-iOS.ipa" Link="companion\SideLoad-iOS.ipa" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\release-ios\SideLoad-iOS.ipa')" />

@@ -69,6 +69,7 @@ struct InstallView: View {
             viaPC ? model.installViaPC(ipa: local) : model.install(ipa: local)
         }
         .onAppear {
+            model.checkVPN()
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { pulse = true }
         }
     }
@@ -86,8 +87,9 @@ struct StatusCard: View {
                     color: model.hasPassword || model.session != nil ? Palette.good : Palette.warn)
                 Divider().padding(.leading, 52)
                 row(icon: "lock.shield", title: "LocalDevVPN",
-                    detail: "Must be on while installing and refreshing", color: Palette.accent,
-                    action: ("Zapnout", { UIApplication.shared.open(URL(string: "localdevvpn://enable?scheme=sideload")!) }))
+                    detail: model.vpnOn ? "Connected" : "Off – needed to install and refresh",
+                    color: Palette.good,
+                    action: model.vpnOn ? nil : ("Turn On", { model.turnOnVPN() }))
                 Divider().padding(.leading, 52)
                 row(icon: "desktopcomputer", title: "Computer",
                     detail: model.pcName.map { "\($0) · online" } ?? (model.isLinkedToPC ? "Offline – refresh on iPhone only" : "Not linked"),
