@@ -5,6 +5,8 @@ import Foundation
 final class Anisette {
     private var settings: Settings
     private let onIdentity: (AnisetteIdentity) -> Void
+    /// Called when the chosen server was down and another one from the list took over.
+    var onServerSwitch: ((String) -> Void)?
     private var serverClientInfo: String?
     private var serverUserAgent: String?
 
@@ -16,6 +18,7 @@ final class Anisette {
     var clientInfo: String { settings.clientInfo.isEmpty ? (serverClientInfo ?? "") : settings.clientInfo }
     var userAgent: String { settings.clientUserAgent.isEmpty ? (serverUserAgent ?? "akd/1.0") : settings.clientUserAgent }
     private var server: String { settings.anisetteURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+    var serverURL: String { server }
 
     func headers() async throws -> [String: String] {
         try await ensureClientInfo()
@@ -32,6 +35,25 @@ final class Anisette {
 
     private func ensureClientInfo() async throws {
         guard serverClientInfo == nil else { return }
+        do {
+            try await fetchClientInfo()
+        } catch {
+            // the server is down: take the first other server from the list that answers
+            let down = server
+            if AnisetteServers.cached.count < 2 { try? await AnisetteServers.load() }
+            for other in AnisetteServers.cached where other != down {
+                guard await AnisetteServers.isUp(other) else { continue }
+                Log.write("Anisette server \(down) isn't answering; switched to \(other).")
+                settings.anisetteURL = other
+                onServerSwitch?(other)
+                try await fetchClientInfo()
+                return
+            }
+            throw error
+        }
+    }
+
+    private func fetchClientInfo() async throws {
         do {
             let (data, _) = try await HTTP.session.data(from: URL(string: "\(server)/v3/client_info")!)
             let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]

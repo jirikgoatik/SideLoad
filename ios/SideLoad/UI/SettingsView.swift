@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("vpn.peerIP") private var peerIP = ""
 
     var body: some View {
         ScrollView {
@@ -29,18 +30,7 @@ struct SettingsView: View {
                 }
 
                 SectionLabel(text: "Anisette server")
-                Card {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Apple requires a “machine identity”. A public server computes it, same as on the computer.")
-                            .font(.system(size: 13)).foregroundStyle(Palette.muted)
-                        TextField("https://…", text: $model.settings.anisetteURL)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .padding(10)
-                            .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.cardStroke))
-                    }
-                }
+                AnisetteServerCard()
 
                 SectionLabel(text: "Pairing")
                 Card(padding: 0) {
@@ -56,8 +46,21 @@ struct SettingsView: View {
                             if PairingStore.importFromDocuments() { model.alert = "Pairing file loaded." }
                             else { model.alert = "There's no pairing file in SideLoad's folder (Files app)." }
                         } label: {
-                            NavRow(icon: "doc.badge.plus", title: "Load pairing file", subtitle: "For iOS older than 17.4")
+                            NavRow(icon: "doc.badge.plus", title: "Load pairing file", subtitle: "From iloader, if the computer's isn't working")
                         }
+                        Divider().padding(.leading, 52)
+                        HStack(spacing: 14) {
+                            Image(systemName: "network").font(.system(size: 18)).foregroundStyle(Palette.muted).frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("LocalDevVPN address").font(.system(size: 15, weight: .medium))
+                                Text("Only if you changed it in LocalDevVPN").font(.system(size: 13)).foregroundStyle(Palette.muted)
+                            }
+                            Spacer()
+                            TextField("10.7.0.1", text: $peerIP)
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                                .font(.system(size: 15)).frame(width: 110)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
                     }
                 }
                 .buttonStyle(.plain)
@@ -219,4 +222,79 @@ struct AccountView: View {
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.cardStroke))
         }
     }
+}
+
+/// Pick an anisette server from SideStore's list (or type one), test it. If the chosen one goes
+/// down, SideLoad switches to another server from this list by itself.
+struct AnisetteServerCard: View {
+    @EnvironmentObject var model: AppModel
+    @State private var servers = AnisetteServers.cached
+    @State private var status: String?
+    @State private var testing = false
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Apple requires a “machine identity”. A public server computes it, same as on the computer. If this one goes down, SideLoad switches to another from the list.")
+                    .font(.system(size: 13)).foregroundStyle(Palette.muted)
+                Menu {
+                    ForEach(servers, id: \.self) { url in
+                        Button { choose(url) } label: {
+                            if url == current { Label(Self.host(url), systemImage: "checkmark") } else { Text(Self.host(url)) }
+                        }
+                    }
+                    Divider()
+                    Button { Task { await reload() } } label: { Label("Reload List", systemImage: "arrow.clockwise") }
+                } label: {
+                    HStack {
+                        Image(systemName: "server.rack").foregroundStyle(Palette.muted)
+                        Text(Self.host(current)).foregroundStyle(.primary).lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.muted)
+                    }
+                    .padding(10)
+                    .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.cardStroke))
+                }
+                TextField("https://…", text: $model.settings.anisetteURL)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .font(.system(size: 14))
+                    .padding(10)
+                    .background(Palette.field, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Palette.cardStroke))
+                    .onSubmit { model.settings.save() }
+                HStack {
+                    Button(testing ? "Testing…" : "Test Server") { Task { await test() } }
+                        .systemButton().controlSize(.regular).disabled(testing)
+                    if let status { Text(status).font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(2) }
+                }
+            }
+        }
+        .task { if servers.count < 2 { await reload(quiet: true) } }
+    }
+
+    private var current: String { model.settings.anisetteURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+
+    private func choose(_ url: String) {
+        model.settings.anisetteURL = url
+        model.settings.save()
+        status = nil
+        Log.write("Anisette server set to \(url).")
+    }
+
+    private func reload(quiet: Bool = false) async {
+        do { servers = try await AnisetteServers.load(); if !quiet { status = "\(servers.count) servers" } }
+        catch { if !quiet { status = "Can't load the list: \(error.localizedDescription)" } }
+    }
+
+    private func test() async {
+        testing = true
+        let start = Date()
+        let ok = await AnisetteServers.isUp(current)
+        status = ok ? "✓ Works (\(Int(Date().timeIntervalSince(start) * 1000)) ms)" : "✗ Not answering"
+        testing = false
+    }
+
+    static func host(_ url: String) -> String { URL(string: url)?.host ?? url }
 }

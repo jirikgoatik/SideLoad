@@ -25,8 +25,19 @@ final class AppModel: ObservableObject {
     @Published var showVPNGuide = false                  // "turn on LocalDevVPN" sheet
 
     let pc = PCLink()
-    private lazy var anisette = Anisette(settings: settings) { [weak self] id in
-        Task { @MainActor in self?.settings.anisette = id; self?.settings.save() }
+    /// Rebuilt when the server in Settings changes (it holds its own copy of the settings).
+    private var anisetteCache: Anisette?
+    private var anisette: Anisette {
+        let wanted = settings.anisetteURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let a = anisetteCache, a.serverURL == wanted { return a }
+        let a = Anisette(settings: settings) { [weak self] id in
+            Task { @MainActor in self?.settings.anisette = id; self?.settings.save() }
+        }
+        a.onServerSwitch = { [weak self] url in
+            Task { @MainActor in self?.settings.anisetteURL = url; self?.settings.save() }
+        }
+        anisetteCache = a
+        return a
     }
     private var twoFactorContinuation: CheckedContinuation<String?, Never>?
     private nonisolated let pinChannel = PinChannel()
@@ -265,17 +276,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func remove(_ app: InstalledApp) {
-        onDevice("Uninstalling \(app.name)…") { model, _ in
-            try await model.deviceLink().uninstall(bundleId: app.bundleId)
-            model.apps.removeAll { $0.id == app.id }
-            InstalledApp.saveAll(model.apps)
-            try? FileManager.default.removeItem(at: app.ipaURL)
-            if app.viaPC, (try? await model.pc.forget(bundleId: app.bundleId, udid: model.udid)) == nil {
-                Self.pendingForget = Array(Set(Self.pendingForget + [app.bundleId]))
-            }
-        }
-    }
 
     private func deviceLink() -> DeviceLink {
         let link = DeviceLink()
@@ -424,13 +424,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func installViaPC(ipa url: URL) {
-        run("Computer is installing…") { model, progress in
-            progress(0.1, "Sending .ipa to computer…")
-            try await model.pc.install(ipa: url, udid: model.udid)
-            await model.refreshPCState()
-        }
-    }
 
     // MARK: LocalDevVPN
 

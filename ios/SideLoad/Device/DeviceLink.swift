@@ -5,10 +5,14 @@ import IDevice
 /// Talks to this very iPhone's installd through LocalDevVPN: the VPN reflects packets sent to 10.7.0.1
 /// back into the device, so the phone's own services look like a paired computer is connecting.
 ///
-/// iOS 17.4+ (and everything on iOS 26.4+): RemotePairing tunnel → RSD → AFC + installation_proxy.
-/// Older iOS: classic lockdown (port 62078) with the PC's pair record, plus heartbeat.
+/// Like SideStore: classic lockdown (port 62078) with the pair record the PC put in, plus heartbeat,
+/// on every iOS version. Without a pair record (iOS 17.4+ only): RemotePairing tunnel → RSD → AFC + installation_proxy.
 final class DeviceLink {
-    static let tunnelIP = "10.7.0.1"
+    /// LocalDevVPN's peer address ("Device IP" in SideStore); 10.7.0.1 unless changed in LocalDevVPN.
+    static var tunnelIP: String {
+        let ip = UserDefaults.standard.string(forKey: "vpn.peerIP")?.trimmingCharacters(in: .whitespaces) ?? ""
+        return ip.isEmpty ? "10.7.0.1" : ip
+    }
     static let rpFallbackPort: UInt16 = 49152
     static let lockdownPort: UInt16 = 62078
 
@@ -16,6 +20,7 @@ final class DeviceLink {
     var askForPIN: (() -> String?)?
 
     private static var useRemotePairing: Bool {
+        if PairingStore.exists { return false }
         if #available(iOS 17.4, *) { return true }
         return false
     }
@@ -39,11 +44,6 @@ final class DeviceLink {
         }.value
     }
 
-    func uninstall(bundleId: String) async throws {
-        try await Task.detached { [self] in
-            try withServices { _, ip in try check(installation_proxy_uninstall(ip, bundleId, nil)) }
-        }.value
-    }
 
     /// Quick reachability test for the status card (VPN on and pairing valid).
     func test() async throws {
@@ -119,6 +119,7 @@ final class DeviceLink {
         // keep the lockdown session alive while we work
         var hb: OpaquePointer?
         try check(heartbeat_connect(provider, &hb))
+        Log.write("Connected to this iPhone (lockdown via \(Self.tunnelIP)).")
         let alive = HeartbeatKeeper(hb)
         alive.start()
         defer { alive.stop() }

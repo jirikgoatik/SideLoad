@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 struct InstallView: View {
     @EnvironmentObject var model: AppModel
     @State private var picking = false
-    @State private var viaPC = false
     @State private var pulse = false
 
     private static let ipaType = UTType(filenameExtension: "ipa") ?? .data
@@ -16,7 +15,7 @@ struct InstallView: View {
                     .font(.system(size: 15)).foregroundStyle(Palette.muted)
 
                 // the "drop zone": tap to choose an .ipa
-                Button { viaPC = false; picking = true } label: {
+                Button { picking = true } label: {
                     VStack(spacing: 14) {
                         ZStack {
                             Circle().fill(Palette.accent.opacity(0.12)).frame(width: 84, height: 84)
@@ -37,13 +36,6 @@ struct InstallView: View {
                 .buttonStyle(PressableStyle())
                 .disabled(model.isBusy)
 
-                if model.isLinkedToPC {
-                    Button { viaPC = true; picking = true } label: {
-                        Label("Install via computer", systemImage: "desktopcomputer")
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .disabled(model.isBusy || model.pcName == nil)
-                }
 
                 StatusCard()
 
@@ -66,7 +58,7 @@ struct InstallView: View {
             let local = Paths.temp.appendingPathComponent(url.lastPathComponent)
             try? FileManager.default.removeItem(at: local)
             guard (try? FileManager.default.copyItem(at: url, to: local)) != nil else { return }
-            viaPC ? model.installViaPC(ipa: local) : model.install(ipa: local)
+            model.install(ipa: local)
         }
         .onAppear {
             model.checkVPN()

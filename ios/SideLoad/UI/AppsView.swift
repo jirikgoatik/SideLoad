@@ -6,7 +6,7 @@ struct AppsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Apps signed with a free Apple ID last 7 days. Refresh them here on the iPhone, or let your computer do it.")
+                Text("Apps signed with a free Apple ID last 7 days. REFRESH renews them on this iPhone; while your computer is online, the computer button lets it do the work instead.")
                     .font(.system(size: 15)).foregroundStyle(Palette.muted)
 
                 SelfRow()
@@ -90,18 +90,12 @@ struct AppRow: View {
                 Button("REFRESH") { model.refresh(app) }
                     .buttonStyle(PillButtonStyle())
                     .disabled(model.isBusy)
-                Menu {
-                    Button { model.refresh(app) } label: { Label("Refresh on iPhone", systemImage: "iphone") }
-                    if model.isLinkedToPC {
-                        Button { model.refreshViaPC(bundleId: app.bundleId, name: app.name) } label: {
-                            Label("Refresh via computer", systemImage: "desktopcomputer")
-                        }.disabled(model.pcName == nil)
-                    }
-                    Button(role: .destructive) { model.remove(app) } label: { Label("Uninstall", systemImage: "trash") }
-                } label: {
-                    MoreButtonLabel()
+                if model.pcName != nil {
+                    Button { model.refreshViaPC(bundleId: app.bundleId, name: app.name) } label: { PCButtonLabel() }
+                        .buttonStyle(.plain)
+                        .disabled(model.isBusy)
+                        .accessibilityLabel("Refresh via computer")
                 }
-                .disabled(model.isBusy)
             }
         }
     }
@@ -122,16 +116,11 @@ struct SelfRow: View {
                 Button("REFRESH") { model.refreshSelf() }
                     .buttonStyle(PillButtonStyle())
                     .disabled(model.isBusy)
-                if model.isLinkedToPC, let id = Bundle.main.bundleIdentifier {
-                    Menu {
-                        Button { model.refreshSelf() } label: { Label("Refresh on iPhone", systemImage: "iphone") }
-                        Button { model.refreshViaPC(bundleId: id, name: "SideLoad") } label: {
-                            Label("Refresh via computer", systemImage: "desktopcomputer")
-                        }.disabled(model.pcName == nil)
-                    } label: {
-                        MoreButtonLabel()
-                    }
-                    .disabled(model.isBusy)
+                if model.pcName != nil, let id = Bundle.main.bundleIdentifier {
+                    Button { model.refreshViaPC(bundleId: id, name: "SideLoad") } label: { PCButtonLabel() }
+                        .buttonStyle(.plain)
+                        .disabled(model.isBusy)
+                        .accessibilityLabel("Refresh via computer")
                 }
             }
         }
@@ -146,11 +135,11 @@ struct SelfRow: View {
 }
 import SwiftUI
 
-/// The round "…" next to REFRESH.
-struct MoreButtonLabel: View {
+/// The round computer button next to REFRESH: shown only while the computer is online, refreshes through it.
+struct PCButtonLabel: View {
     var body: some View {
-        Image(systemName: "ellipsis")
-            .font(.system(size: 14, weight: .bold))
+        Image(systemName: "desktopcomputer")
+            .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Palette.accent)
             .frame(width: 30, height: 30)
             .liquidGlass(in: Circle(), tint: Palette.accent.opacity(0.14), interactive: true, fallback: Palette.accent.opacity(0.12))
