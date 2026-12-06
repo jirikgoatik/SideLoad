@@ -1,0 +1,15 @@
+# .NET
+bin/
+obj/
+release/
+*.user
+.vs/
+# zsign binary (download separately, see README)
+tools/zsign/zsign.exe
+# iOS
+ios/build/
+ios/out/
+ios/Vendor/
+ios/*.xcodeproj/
+DerivedData/
+.DS_Store

@@ -1,0 +1,289 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using SideLoad.Core;
+
+namespace SideLoad.Apple;
+
+/// <summary>
+/// Anisette data ("machine identity" headers Apple's servers require from non-Apple clients),
+/// fetched from a public anisette v3 server the same way SideStore does: the server runs Apple's
+/// provisioning code, this client keeps its own identity (identifier + adi.pb) locally.
+/// </summary>
+public sealed class Anisette
+{
+    private readonly Settings _settings;
+    private string? _clientInfo;
+    private string? _userAgent;
+
+    private readonly bool _persist;
+    private AnisetteIdentity? _identity;
+
+    /// <param name="persist">false = throwaway identity (used by the server test), the saved one stays untouched.</param>
+    public Anisette(Settings settings, bool persist = true)
+    {
+        _settings = settings;
+        _persist = persist;
+        _identity = persist ? settings.Anisette : null;
+    }
+
+    // Since Nov 2026 Apple rejects the old "macOS;13.1 / com.apple.dt.Xcode" identity the servers report,
+    // so by default a current macOS client identity is sent (configurable in settings.json).
+    public string ClientInfo => !string.IsNullOrWhiteSpace(_settings.ClientInfo) ? _settings.ClientInfo! : _clientInfo
+        ?? "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+    public string UserAgent => !string.IsNullOrWhiteSpace(_settings.ClientUserAgent) ? _settings.ClientUserAgent! : _userAgent
+        ?? "akd/1.0 CFNetwork/811.5.4 Darwin/16.7.0";
+
+    private string ServerUrl => _settings.AnisetteUrl.TrimEnd('/');
+
+    /// <summary>Returns a fresh set of anisette headers, provisioning a new identity first if needed.</summary>
+    public async Task<Dictionary<string, string>> GetHeadersAsync(CancellationToken ct = default)
+    {
+        await EnsureClientInfoAsync(ct);
+
+        var id = _identity;
+        if (id == null || id.AdiPbEnc == null || id.ServerUrl != ServerUrl || id.ClientInfo != ClientInfo)
+        {
+            id = await ProvisionAsync(ct);
+        }
+
+        var headers = await RequestHeadersAsync(id, ct);
+        if (headers == null)
+        {
+            // Server lost or rejected our identity → provision again once.
+            Log.Write("Anisette: identita neplatná, provedu nové zřízení.");
+            id = await ProvisionAsync(ct);
+            headers = await RequestHeadersAsync(id, ct) ?? throw new UserException("Anisette server nevrátil hlavičky ani po novém zřízení.");
+        }
+        return headers;
+    }
+
+    private async Task EnsureClientInfoAsync(CancellationToken ct)
+    {
+        if (_clientInfo != null) return;
+        try
+        {
+            var json = await Http.Client.GetStringAsync($"{ServerUrl}/v3/client_info", ct);
+            var node = JsonNode.Parse(json);
+            _clientInfo = node?["client_info"]?.GetValue<string>();
+            _userAgent = node?["user_agent"]?.GetValue<string>();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new UserException($"Anisette server {ServerUrl} nejde kontaktovat: {ex.Message}. Zkus jiný server v Nastavení.", ex);
+        }
+    }
+
+    private static byte[] Identifier(AnisetteIdentity id) => Convert.FromBase64String(id.Identifier);
+
+    private static string LocalUserId(byte[] identifier) => Convert.ToHexString(SHA256.HashData(identifier)).ToLowerInvariant();
+
+    /// <summary>RFC 4122 text form of the 16 bytes in their given order (not .NET's mixed-endian Guid layout).</summary>
+    private static string DeviceId(byte[] identifier)
+    {
+        var h = Convert.ToHexString(identifier).ToLowerInvariant();
+        return $"{h[..8]}-{h[8..12]}-{h[12..16]}-{h[16..20]}-{h[20..]}";
+    }
+
+    private static string ClientTime() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+
+    private void AddAppleProvisioningHeaders(HttpRequestMessage req, byte[] identifier)
+    {
+        req.Headers.TryAddWithoutValidation("X-Mme-Client-Info", ClientInfo);
+        req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+        req.Headers.TryAddWithoutValidation("X-Apple-I-MD-LU", LocalUserId(identifier));
+        req.Headers.TryAddWithoutValidation("X-Mme-Device-Id", DeviceId(identifier));
+        req.Headers.TryAddWithoutValidation("X-Apple-I-Client-Time", ClientTime());
+        req.Headers.TryAddWithoutValidation("X-Apple-I-TimeZone", "UTC");
+        req.Headers.TryAddWithoutValidation("X-Apple-Locale", "en_US");
+        req.Headers.TryAddWithoutValidation("X-Apple-I-MD-RINFO", "17106176");
+        req.Headers.TryAddWithoutValidation("X-Apple-I-SRL-NO", "0");
+        req.Headers.TryAddWithoutValidation("Accept", "*/*");
+    }
+
+    private async Task<AnisetteIdentity> ProvisionAsync(CancellationToken ct)
+    {
+        Log.Write($"Anisette: zřizuji novou identitu přes {ServerUrl} …");
+        var identifier = RandomNumberGenerator.GetBytes(16);
+
+        // 1) Apple's URL bag → provisioning endpoints
+        using var lookupReq = new HttpRequestMessage(HttpMethod.Get, "https://gsa.apple.com/grandslam/GsService2/lookup");
+        AddAppleProvisioningHeaders(lookupReq, identifier);
+        using var lookupResp = await Http.Client.SendAsync(lookupReq, ct);
+        var bag = Plist.ParseDict(await lookupResp.Content.ReadAsByteArrayAsync(ct));
+        var urls = bag.Dict("urls") ?? throw new UserException("Apple lookup nevrátil URL pro zřízení.");
+        var startUrl = urls.Str("midStartProvisioning") ?? throw new UserException("Chybí midStartProvisioning.");
+        var endUrl = urls.Str("midFinishProvisioning") ?? throw new UserException("Chybí midFinishProvisioning.");
+
+        // 2) provisioning session with the anisette server over WebSocket
+        var wsUrl = (ServerUrl + "/v3/provisioning_session").Replace("https://", "wss://").Replace("http://", "ws://");
+        using var ws = new ClientWebSocket();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = timeout.Token;
+        await ws.ConnectAsync(new Uri(wsUrl), token);
+
+        string? adiPb = null;
+        while (adiPb == null)
+        {
+            var msg = await ReceiveJsonAsync(ws, token) ?? throw new UserException("Anisette server ukončil spojení během zřízení.");
+            var result = msg["result"]?.GetValue<string>();
+            switch (result)
+            {
+                case "GiveIdentifier":
+                    await SendJsonAsync(ws, new JsonObject { ["identifier"] = Convert.ToBase64String(identifier) }, token);
+                    break;
+
+                case "GiveStartProvisioningData":
+                {
+                    var body = new Dictionary<string, object> { ["Header"] = new Dictionary<string, object>(), ["Request"] = new Dictionary<string, object>() };
+                    var resp = await PostApplePlistAsync(startUrl, body, identifier, token);
+                    var spim = resp.Dict("Response")?.Str("spim") ?? throw new UserException("Apple nevrátil spim.");
+                    await SendJsonAsync(ws, new JsonObject { ["spim"] = spim }, token);
+                    break;
+                }
+
+                case "GiveEndProvisioningData":
+                {
+                    var cpim = msg["cpim"]?.GetValue<string>() ?? throw new UserException("Anisette server neposlal cpim.");
+                    var body = new Dictionary<string, object>
+                    {
+                        ["Header"] = new Dictionary<string, object>(),
+                        ["Request"] = new Dictionary<string, object> { ["cpim"] = cpim },
+                    };
+                    var resp = await PostApplePlistAsync(endUrl, body, identifier, token);
+                    var r = resp.Dict("Response") ?? throw new UserException("Apple nevrátil odpověď na dokončení zřízení.");
+                    var ptm = r.Str("ptm") ?? throw new UserException("Apple nevrátil ptm.");
+                    var tk = r.Str("tk") ?? throw new UserException("Apple nevrátil tk.");
+                    await SendJsonAsync(ws, new JsonObject { ["ptm"] = ptm, ["tk"] = tk }, token);
+                    break;
+                }
+
+                case "ProvisioningSuccess":
+                    adiPb = msg["adi_pb"]?.GetValue<string>() ?? throw new UserException("Anisette server neposlal adi_pb.");
+                    break;
+
+                default:
+                    throw new UserException($"Zřízení anisette selhalo: {result ?? msg.ToJsonString()}");
+            }
+        }
+
+        try { await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None); } catch { }
+
+        var id = new AnisetteIdentity
+        {
+            Identifier = Convert.ToBase64String(identifier),
+            AdiPbEnc = Secret.Protect(adiPb),
+            ServerUrl = ServerUrl,
+            ClientInfo = ClientInfo,
+        };
+        _identity = id;
+        if (_persist)
+        {
+            _settings.Anisette = id;
+            _settings.Save();
+        }
+        Log.Write("Anisette: identita zřízena.");
+        return id;
+    }
+
+    private async Task<Dictionary<string, object>> PostApplePlistAsync(string url, object body, byte[] identifier, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        AddAppleProvisioningHeaders(req, identifier);
+        req.Content = new ByteArrayContent(Plist.ToXmlBytes(body));
+        req.Content.Headers.ContentType = new MediaTypeHeaderValue("text/x-xml-plist");
+        using var resp = await Http.Client.SendAsync(req, ct);
+        var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+            throw new UserException($"Apple zřizovací server vrátil {(int)resp.StatusCode}: {Encoding.UTF8.GetString(bytes)[..Math.Min(1500, bytes.Length)]} ({url})");
+        return Plist.ParseDict(bytes);
+    }
+
+    /// <summary>Returns null when the server rejects the identity.</summary>
+    private async Task<Dictionary<string, string>?> RequestHeadersAsync(AnisetteIdentity id, CancellationToken ct)
+    {
+        string adiPb;
+        try { adiPb = Secret.Unprotect(id.AdiPbEnc!); }
+        catch { return null; }
+
+        var payload = new JsonObject { ["identifier"] = id.Identifier, ["adi_pb"] = adiPb };
+        using var content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
+        using var resp = await Http.Client.PostAsync($"{ServerUrl}/v3/get_headers", content, ct);
+        var json = await resp.Content.ReadAsStringAsync(ct);
+        JsonNode? node;
+        try { node = JsonNode.Parse(json); }
+        catch { throw new UserException($"Anisette server vrátil neplatnou odpověď ({(int)resp.StatusCode})."); }
+
+        var md = node?["X-Apple-I-MD"]?.GetValue<string>();
+        var mdm = node?["X-Apple-I-MD-M"]?.GetValue<string>();
+        if (md == null || mdm == null)
+        {
+            Log.Write($"Anisette get_headers: {node?["result"]?.ToString()} {node?["message"]?.ToString()}");
+            return null;
+        }
+
+        var identifier = Identifier(id);
+        return new Dictionary<string, string>
+        {
+            ["X-Apple-I-MD"] = md,
+            ["X-Apple-I-MD-M"] = mdm,
+            ["X-Apple-I-MD-RINFO"] = "17106176",
+            ["X-Apple-I-MD-LU"] = LocalUserId(identifier),
+            ["X-Mme-Device-Id"] = DeviceId(identifier),
+            ["X-Apple-I-SRL-NO"] = "0",
+            ["X-Apple-I-Client-Time"] = ClientTime(),
+            ["X-Apple-I-TimeZone"] = "UTC",
+            ["X-Apple-Locale"] = "en_US",
+            ["X-MMe-Client-Info"] = ClientInfo,
+        };
+    }
+
+    private static async Task<JsonNode?> ReceiveJsonAsync(ClientWebSocket ws, CancellationToken ct)
+    {
+        var buffer = new byte[8192];
+        using var ms = new MemoryStream();
+        while (true)
+        {
+            var r = await ws.ReceiveAsync(buffer, ct);
+            if (r.MessageType == WebSocketMessageType.Close) return null;
+            ms.Write(buffer, 0, r.Count);
+            if (r.EndOfMessage) break;
+        }
+        return JsonNode.Parse(Encoding.UTF8.GetString(ms.ToArray()));
+    }
+
+    private static Task SendJsonAsync(ClientWebSocket ws, JsonObject obj, CancellationToken ct) =>
+        ws.SendAsync(Encoding.UTF8.GetBytes(obj.ToJsonString()), WebSocketMessageType.Text, true, ct);
+}
+
+public static class Http
+{
+    public static readonly HttpClient Client = Create();
+
+    private static HttpClient Create()
+    {
+        var handler = new HttpClientHandler
+        {
+            AutomaticDecompression = System.Net.DecompressionMethods.All,
+            UseCookies = false,
+            // Apple's GSA endpoints are signed by Apple's own root CA. Windows normally trusts it;
+            // if the chain can't be built we still accept it for *.apple.com when the root is Apple's.
+            ServerCertificateCustomValidationCallback = (req, cert, chain, errors) =>
+            {
+                if (errors == System.Net.Security.SslPolicyErrors.None) return true;
+                var host = req.RequestUri?.Host ?? "";
+                if (!host.EndsWith(".apple.com", StringComparison.OrdinalIgnoreCase)) return false;
+                if (errors.HasFlag(System.Net.Security.SslPolicyErrors.RemoteCertificateNameMismatch)) return false;
+                var root = chain?.ChainElements.Count > 0 ? chain.ChainElements[^1].Certificate : null;
+                return root != null && root.Subject.Contains("Apple", StringComparison.OrdinalIgnoreCase);
+            },
+        };
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
+        return client;
+    }
+}

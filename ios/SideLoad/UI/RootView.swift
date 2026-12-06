@@ -1,0 +1,154 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main
+struct SideLoadApp: App {
+    @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(model)
+                .environmentObject(Log.shared)
+                .tint(Palette.accent)
+                .onOpenURL { url in
+                    // .ipa shared from Files/Safari ("Otevřít v SideLoad")
+                    guard url.pathExtension.lowercased() == "ipa" else { return }
+                    let local = Paths.temp.appendingPathComponent(url.lastPathComponent)
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    try? FileManager.default.removeItem(at: local)
+                    if (try? FileManager.default.copyItem(at: url, to: local)) != nil { model.install(ipa: local) }
+                }
+        }
+        .onChange(of: phase) { p in
+            if p == .active { Task { await model.refreshPCState() } }
+        }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var tab = 0
+    @State private var showAccount = false
+
+    var body: some View {
+        TabView(selection: $tab) {
+            NavigationStack { InstallView().toolbar { accountButton } }
+                .tabItem { Label("Instalovat", systemImage: "arrow.down.circle") }.tag(0)
+            NavigationStack { AppsView().toolbar { accountButton } }
+                .tabItem { Label("Moje aplikace", systemImage: "square.stack") }.tag(1)
+                .badge(model.apps.count + model.pcApps.count)
+            NavigationStack { SettingsView().toolbar { accountButton } }
+                .tabItem { Label("Nastavení", systemImage: "gearshape") }.tag(2)
+        }
+        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 58) }
+        .sheet(isPresented: $showAccount) { AccountView() }
+        .sheet(isPresented: Binding(get: { model.twoFactorRequest != nil }, set: { if !$0 && model.twoFactorRequest != nil { model.answerTwoFactor(nil) } })) {
+            CodeSheet(title: "Ověřovací kód", message: model.twoFactorRequest ?? "", length: 6) { model.answerTwoFactor($0) }
+        }
+        .sheet(isPresented: Binding(get: { model.pinRequest }, set: { if !$0 && model.pinRequest { model.answerPIN(nil) } })) {
+            CodeSheet(title: "Spárovat iPhone",
+                      message: "iPhone zobrazil kód pro spárování se SideLoadem. Opiš ho sem (stačí jednou).",
+                      length: 6) { model.answerPIN($0) }
+        }
+        .alert("SideLoad", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.alert ?? "") }
+    }
+
+    private var accountButton: some ToolbarContent {
+        ToolbarItem(placement: .navigationBarTrailing) {
+            Button { showAccount = true } label: { AvatarView(text: model.settings.appleId, size: 32) }
+                .accessibilityLabel("Účet")
+        }
+    }
+}
+
+struct AvatarView: View {
+    let text: String
+    var size: CGFloat = 32
+    var body: some View {
+        Circle()
+            .fill(Palette.accent.opacity(0.15))
+            .frame(width: size, height: size)
+            .overlay(Text(text.isEmpty ? "?" : text.prefix(1).uppercased())
+                .font(.system(size: size * 0.42, weight: .semibold, design: .rounded))
+                .foregroundStyle(Palette.accent))
+    }
+}
+
+/// Bottom toast that rises, shows progress, then leaves the way it came (like the PC app).
+struct ToastView: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        if let a = model.activity {
+            HStack(spacing: 12) {
+                Group {
+                    switch a.state {
+                    case .working: ProgressView().controlSize(.small)
+                    case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.good)
+                    case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.bad)
+                    case .cancelled: Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.muted)
+                    }
+                }
+                .font(.system(size: 18))
+                .frame(width: 22)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(a.title).font(.system(size: 14, weight: .medium)).lineLimit(3)
+                    if a.state == .working {
+                        ProgressView(value: a.progress).tint(Palette.accent)
+                    }
+                }
+                if a.state == .working {
+                    Button("Zrušit") { model.cancel() }.font(.system(size: 13, weight: .semibold))
+                }
+            }
+            .padding(14)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Palette.cardStroke))
+            .shadow(color: .black.opacity(0.18), radius: 18, y: 6)
+            .padding(.horizontal, 16)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+}
+
+/// Six-digit code entry (Apple 2FA or the pairing PIN).
+struct CodeSheet: View {
+    let title: String
+    let message: String
+    let length: Int
+    let done: (String?) -> Void
+    @State private var code = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Capsule().fill(Palette.faint).frame(width: 36, height: 5).padding(.top, 8)
+            Text(title).font(.system(size: 22, weight: .bold))
+            Text(message).font(.system(size: 15)).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+            TextField("", text: $code)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .font(.system(size: 34, weight: .semibold, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 12)
+                .background(Palette.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.cardStroke))
+                .focused($focused)
+                .onChange(of: code) { v in
+                    let digits = String(v.filter(\.isNumber).prefix(length))
+                    if digits != v { code = digits }
+                    if digits.count == length { done(digits) }
+                }
+            Button("Ověřit") { done(code) }.buttonStyle(PrimaryButtonStyle()).disabled(code.count != length)
+            Button("Zrušit", role: .cancel) { done(nil) }.foregroundStyle(Palette.muted)
+            Spacer()
+        }
+        .padding(24)
+        .presentationDetents([.medium])
+        .onAppear { focused = true }
+    }
+}

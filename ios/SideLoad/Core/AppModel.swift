@@ -1,0 +1,415 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+/// Toast state shared by all screens (same idea as the PC app's status toast).
+struct Activity: Equatable {
+    enum State: Equatable { case working, done, failed, cancelled }
+    var title: String
+    var progress: Double
+    var state: State
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var settings = Settings.load()
+    @Published private(set) var apps: [InstalledApp] = InstalledApp.loadAll()
+    @Published private(set) var pcApps: [PCApp] = []
+    @Published private(set) var pcName: String?          // nil = PC offline / not linked
+    @Published private(set) var session: AppleSession?
+    @Published var activity: Activity?
+    @Published var twoFactorRequest: String?             // shows the code sheet
+    @Published var pinRequest = false                    // shows the pairing PIN sheet
+    @Published var alert: String?
+
+    let pc = PCLink()
+    private lazy var anisette = Anisette(settings: settings) { [weak self] id in
+        Task { @MainActor in self?.settings.anisette = id; self?.settings.save() }
+    }
+    private var twoFactorContinuation: CheckedContinuation<String?, Never>?
+    private nonisolated let pinChannel = PinChannel()
+    private var work: Task<Void, Never>?
+
+    var udid: String { Keychain.string("device.udid") ?? PairingStore.udid ?? "" }
+    var deviceName: String { UIDevice.current.name }
+    var isBusy: Bool { activity?.state == .working }
+    var hasPassword: Bool { Keychain.string("apple.password") != nil }
+    var isLinkedToPC: Bool { Keychain.string("pc.token") != nil }
+
+    init() {
+        importBootstrapIfNewer()
+        Task { await configurePC(); await refreshPCState() }
+    }
+
+    // MARK: bootstrap from the PC
+
+    /// The PC embeds SideLoadConfig.plist every time it installs this app; take it over when it's newer.
+    private func importBootstrapIfNewer() {
+        guard let b = Bootstrap.fromBundle() else { return }
+        let last = UserDefaults.standard.double(forKey: "bootstrap.created")
+        guard b.created.timeIntervalSince1970 > last else { return }
+
+        if !b.udid.isEmpty { Keychain.setString(b.udid, for: "device.udid") }
+        if !b.appleId.isEmpty { settings.appleId = b.appleId }
+        if let t = b.teamId { settings.teamId = t; settings.teamName = b.teamName }
+        if let pf = b.pairingFile { try? PairingStore.save(pf) }
+        if let der = b.certificateDER, let key = b.certificateKeyDER, let team = b.teamId {
+            settings.certificate = CertificateRecord(teamId: team, certificateId: b.certificateId ?? "",
+                                                     serialNumber: b.certificateSerial ?? "", certDER: der,
+                                                     expires: CertificateFactory.notAfter(der) ?? .distantFuture)
+            Keychain.set(key, for: "cert.\(team)")
+        }
+        if !b.pcToken.isEmpty {
+            Keychain.setString(b.pcToken, for: "pc.token")
+            if let d = try? JSONEncoder().encode(PCInfo(name: b.pcName, hosts: b.pcHosts, port: b.pcPort)) {
+                UserDefaults.standard.set(d, forKey: "pc.info")
+            }
+        }
+        settings.save()
+        UserDefaults.standard.set(b.created.timeIntervalSince1970, forKey: "bootstrap.created")
+        Log.write("Převzato nastavení z počítače \(b.pcName).")
+    }
+
+    private func configurePC() async {
+        let info = UserDefaults.standard.data(forKey: "pc.info").flatMap { try? JSONDecoder().decode(PCInfo.self, from: $0) }
+        await pc.configure(info, token: Keychain.string("pc.token"))
+    }
+
+    func refreshPCState() async {
+        pcName = await pc.probe()
+        if pcName != nil, !udid.isEmpty, let list = try? await pc.apps(udid: udid) {
+            pcApps = list.filter { p in !apps.contains { $0.bundleId == p.bundleId } }
+        } else {
+            pcApps = []
+        }
+    }
+
+    // MARK: account
+
+    func signIn(appleId: String, password: String, remember: Bool) {
+        run("Přihlašuji…") { model, _ in
+            let s = try await model.gsa().signIn(appleId: appleId, password: password, prompt: model.promptTwoFactor)
+            let api = DeveloperAPI(anisette: model.anisette, session: s)
+            let teams = try await api.listTeams()
+            guard let team = teams.first(where: { $0.id == model.settings.teamId }) ?? teams.first else {
+                throw UserError("Tvé Apple ID nemá žádný vývojářský tým.")
+            }
+            model.session = s
+            model.settings.appleId = appleId
+            model.settings.teamId = team.id
+            model.settings.teamName = team.name
+            model.settings.save()
+            Keychain.setString(remember ? password : nil, for: "apple.password")
+            Log.write("Tým: \(team.name) (\(team.id)).")
+        }
+    }
+
+    func signOut() {
+        session = nil
+        Keychain.setString(nil, for: "apple.password")
+    }
+
+    private func gsa() -> GSA { GSA(anisette: anisette) }
+
+    private func ensureSession() async throws -> AppleSession {
+        if let s = session, s.expires > Date().addingTimeInterval(60) { return s }
+        guard !settings.appleId.isEmpty, let pw = Keychain.string("apple.password") else {
+            throw UserError("Přihlas se Apple ID (ťukni na avatar vpravo nahoře).")
+        }
+        let s = try await gsa().signIn(appleId: settings.appleId, password: pw, prompt: promptTwoFactor)
+        session = s
+        return s
+    }
+
+    nonisolated func promptTwoFactor(_ message: String) async -> String? {
+        await withCheckedContinuation { c in
+            Task { @MainActor in
+                self.twoFactorContinuation = c
+                self.twoFactorRequest = message
+            }
+        }
+    }
+
+    func answerTwoFactor(_ code: String?) {
+        twoFactorRequest = nil
+        twoFactorContinuation?.resume(returning: code)
+        twoFactorContinuation = nil
+    }
+
+    /// Called from the device thread when iOS shows a pairing PIN: blocks that thread until the user answers.
+    nonisolated func askPairingPIN() -> String? {
+        Task { @MainActor in self.pinRequest = true }
+        return pinChannel.wait()
+    }
+
+    func answerPIN(_ pin: String?) {
+        pinRequest = false
+        pinChannel.answer(pin)
+    }
+
+    // MARK: install / refresh on the iPhone
+
+    func install(ipa url: URL) {
+        run("Instaluji…") { model, progress in
+            try await model.installCore(ipa: url, progress: progress)
+        }
+    }
+
+    func refresh(_ app: InstalledApp) {
+        run("Obnovuji \(app.name)…") { model, progress in
+            try await model.installCore(ipa: app.ipaURL, progress: progress, existing: app)
+        }
+    }
+
+    func refreshAll() {
+        let due = apps.filter { $0.remaining < Double(settings.refreshDaysBefore) * 86400 }
+        guard !due.isEmpty else { alert = "Všechny aplikace jsou platné ještě aspoň \(settings.refreshDaysBefore) dny."; return }
+        run("Obnovuji \(due.count) aplikace…") { model, progress in
+            for app in due { try await model.installCore(ipa: app.ipaURL, progress: progress, existing: app) }
+        }
+    }
+
+    /// SideLoad itself: packs its own bundle (with the PC's config inside) and re-signs it.
+    func refreshSelf() {
+        run("Obnovuji SideLoad…") { model, progress in
+            let ipa = Paths.ipas.appendingPathComponent("SideLoad-self.ipa")
+            progress(0.02, "Balím SideLoad…")
+            try await Task.detached { try IPA.packSelf(to: ipa) }.value
+            try await model.installCore(ipa: ipa, progress: progress, keepBundleId: Bundle.main.bundleIdentifier)
+        }
+    }
+
+    func remove(_ app: InstalledApp) {
+        run("Odinstalovávám \(app.name)…") { model, _ in
+            try await model.deviceLink().uninstall(bundleId: app.bundleId)
+            model.apps.removeAll { $0.id == app.id }
+            InstalledApp.saveAll(model.apps)
+            try? FileManager.default.removeItem(at: app.ipaURL)
+        }
+    }
+
+    private func deviceLink() -> DeviceLink {
+        let link = DeviceLink()
+        link.askForPIN = { [weak self] in self?.askPairingPIN() }
+        return link
+    }
+
+    private func installCore(ipa source: URL, progress: @escaping (Double, String) -> Void,
+                             existing: InstalledApp? = nil, keepBundleId: String? = nil) async throws {
+        progress(0.03, "Čtu .ipa…")
+        let (info, icon) = try IPA.read(source)
+        guard !udid.isEmpty else { throw UserError("Neznám UDID tohoto iPhonu. Nainstaluj SideLoad jednou z počítače.") }
+
+        // keep an unsigned copy for later refreshes
+        let stored = existing?.ipaURL ?? Paths.ipas.appendingPathComponent("\(Self.safe(info.bundleId)).ipa")
+        if source.standardizedFileURL != stored.standardizedFileURL {
+            try? FileManager.default.removeItem(at: stored)
+            try FileManager.default.copyItem(at: source, to: stored)
+        }
+
+        progress(0.06, "Přihlašuji Apple ID…")
+        let s = try await ensureSession()
+        let api = DeveloperAPI(anisette: anisette, session: s)
+        guard let team = settings.teamId else { throw UserError("Není vybraný tým. Přihlas se znovu.") }
+
+        progress(0.12, "Registruji zařízení…")
+        let devices = try await api.listDevices(team: team)
+        if !devices.contains(where: { $0.udid.caseInsensitiveCompare(udid) == .orderedSame }) {
+            try await api.registerDevice(team: team, udid: udid, name: deviceName)
+        }
+
+        progress(0.18, "Připravuji certifikát…")
+        let (p12, p12Password, certExpires) = try await ensureCertificate(api: api, team: team)
+
+        progress(0.24, "Připravuji App ID a profil…")
+        let original = existing?.originalBundleId ?? info.bundleId
+        let bundleId = keepBundleId ?? (original.hasSuffix(".\(team)") ? original : "\(original).\(team)")
+        let ids = try await api.listAppIDs(team: team)
+        var appId = ids.first { $0.identifier.caseInsensitiveCompare(bundleId) == .orderedSame }
+        if appId == nil {
+            do { appId = try await api.addAppID(team: team, identifier: bundleId, name: Self.appIdName(info.name)) }
+            catch let e as DeveloperAPIError {
+                throw UserError("App ID nejde vytvořit: \(e.text). Bezplatné Apple ID dovoluje 10 App ID za 7 dní.")
+            }
+        }
+        let profileData = try await api.downloadProfile(team: team, appIdId: appId!.id)
+        let profile = try ProvisioningProfile(profileData)
+
+        progress(0.32, "Podepisuji…")
+        let work = Paths.temp.appendingPathComponent("sign-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: work) }
+        let signed = work.appendingPathComponent("signed.ipa")
+        let opts = settings
+        try await Task.detached(priority: .userInitiated) {
+            let app = try IPA.unpack(stored, into: work.appendingPathComponent("unpacked"))
+            try Signer.sign(SignJob(app: app, profile: profileData, p12: p12, p12Password: p12Password, bundleId: bundleId,
+                                    removeExtensions: opts.removeExtensions, removeWatch: opts.removeWatchApp))
+            try IPA.pack(app: app, to: signed)
+        }.value
+
+        progress(0.45, "Instaluji do iPhonu…")
+        try await deviceLink().install(ipa: signed) { p in
+            Task { @MainActor in progress(0.45 + p * 0.55, p < 0.5 ? "Nahrávám…" : "Instaluji…") }
+        }
+
+        var iconFile: String?
+        if let icon, let png = icon.pngData() {
+            iconFile = "\(Self.safe(bundleId)).png"
+            try? png.write(to: Paths.icons.appendingPathComponent(iconFile!))
+        }
+        let expires = min(profile.expires, certExpires)
+        let record = InstalledApp(name: info.name, version: info.version, originalBundleId: original, bundleId: bundleId,
+                                  ipaFile: stored.lastPathComponent, iconFile: iconFile ?? existing?.iconFile, teamId: team,
+                                  installed: Date(), expires: expires)
+        apps.removeAll { $0.bundleId == bundleId }
+        if keepBundleId == nil { apps.append(record) }
+        InstalledApp.saveAll(apps)
+        pcApps.removeAll { $0.bundleId == bundleId }
+        Log.write("✔ \(info.name) nainstalováno, platí do \(expires.formatted(date: .abbreviated, time: .shortened)).")
+    }
+
+    // MARK: certificate (shared with the PC)
+
+    private func ensureCertificate(api: DeveloperAPI, team: String) async throws -> (URL, String, Date) {
+        let certs = try await api.listCertificates(team: team)
+        func valid(_ r: CertificateRecord?) -> Bool {
+            guard let r, r.teamId == team, r.expires > Date().addingTimeInterval(86400) else { return false }
+            return certs.contains { Self.sameSerial($0.serialNumber, r.serialNumber) || (!r.certificateId.isEmpty && $0.id == r.certificateId) }
+        }
+
+        // 1) ours (from the PC's bootstrap or made here), 2) the PC's current one, 3) a new one
+        if !valid(settings.certificate), let fromPC = try? await pc.certificate(teamId: team) {
+            let r = CertificateRecord(teamId: team, certificateId: fromPC.certificateId, serialNumber: fromPC.serial,
+                                      certDER: fromPC.certDER, expires: fromPC.expires)
+            if valid(r) {
+                settings.certificate = r
+                Keychain.set(fromPC.keyDER, for: "cert.\(team)")
+                settings.save()
+                Log.write("Převzat certifikát z počítače.")
+            }
+        }
+        if !valid(settings.certificate) { try await createCertificate(api: api, team: team, existing: certs) }
+
+        guard let rec = settings.certificate, let key = Keychain.get("cert.\(team)") else { throw UserError("Certifikát chybí.") }
+        let password = "sideload"
+        let p12 = Paths.support.appendingPathComponent("signing.p12")
+        try PKCS12Builder.make(certDER: rec.certDER, keyPKCS1: key, password: password).write(to: p12, options: .atomic)
+        return (p12, password, rec.expires)
+    }
+
+    private func createCertificate(api: DeveloperAPI, team: String, existing: [DevCertificate]) async throws {
+        let (key, csr) = try CertificateFactory.createKeyAndCSR()
+        var created: (id: String, serial: String)
+        do {
+            created = try await api.submitCSR(team: team, csrPEM: csr, machineName: "SideLoad")
+        } catch is DeveloperAPIError {
+            // the free account's limit: replace our own old "SideLoad" certificates (the PC gets the new one below)
+            for c in existing where c.machineName == "SideLoad" { try await api.revokeCertificate(team: team, serial: c.serialNumber) }
+            created = try await api.submitCSR(team: team, csrPEM: csr, machineName: "SideLoad")
+        }
+        let list = try await api.listCertificates(team: team)
+        guard let cert = list.first(where: { Self.sameSerial($0.serialNumber, created.serial) || $0.id == created.id }),
+              let der = cert.content else { throw UserError("Nový certifikát se nepodařilo stáhnout.") }
+        let expires = CertificateFactory.notAfter(der) ?? Date().addingTimeInterval(365 * 86400)
+        settings.certificate = CertificateRecord(teamId: team, certificateId: cert.id, serialNumber: cert.serialNumber, certDER: der, expires: expires)
+        Keychain.set(key, for: "cert.\(team)")
+        settings.save()
+        Log.write("Vytvořen nový certifikát.")
+        // keep the PC in sync, otherwise its next install would replace ours again
+        try? await pc.share(certificate: PCCertificate(teamId: team, certificateId: cert.id, serial: cert.serialNumber,
+                                                       certDER: der, keyDER: key, expires: expires))
+    }
+
+    // MARK: through the PC
+
+    func refreshViaPC(bundleId: String, name: String) {
+        run("Počítač obnovuje \(name)…") { model, progress in
+            progress(0.1, "Počítač podepisuje a instaluje…")
+            let expires = try await model.pc.refresh(bundleId: bundleId, udid: model.udid)
+            if let i = model.apps.firstIndex(where: { $0.bundleId == bundleId }), let expires {
+                model.apps[i].expires = expires
+                InstalledApp.saveAll(model.apps)
+            }
+            await model.refreshPCState()
+        }
+    }
+
+    func installViaPC(ipa url: URL) {
+        run("Počítač instaluje…") { model, progress in
+            progress(0.1, "Posílám .ipa do počítače…")
+            try await model.pc.install(ipa: url, udid: model.udid)
+            await model.refreshPCState()
+        }
+    }
+
+    /// Takes over an app the PC installed, so this iPhone can refresh it alone from now on.
+    func adopt(_ p: PCApp) {
+        run("Přebírám \(p.name)…") { model, progress in
+            progress(0.05, "Stahuji .ipa z počítače…")
+            let dest = Paths.ipas.appendingPathComponent("\(Self.safe(p.originalBundleId)).ipa")
+            try await model.pc.downloadIPA(bundleId: p.bundleId, udid: model.udid, to: dest)
+            let (info, icon) = try IPA.read(dest)
+            var iconFile: String?
+            if let icon, let png = icon.pngData() {
+                iconFile = "\(Self.safe(p.bundleId)).png"
+                try? png.write(to: Paths.icons.appendingPathComponent(iconFile!))
+            }
+            model.apps.removeAll { $0.bundleId == p.bundleId }
+            model.apps.append(InstalledApp(name: info.name, version: info.version, originalBundleId: p.originalBundleId,
+                                           bundleId: p.bundleId, ipaFile: dest.lastPathComponent, iconFile: iconFile,
+                                           teamId: model.settings.teamId, installed: p.installed, expires: p.expires, viaPC: true))
+            InstalledApp.saveAll(model.apps)
+            model.pcApps.removeAll { $0.bundleId == p.bundleId }
+        }
+    }
+
+    // MARK: running work with the toast
+
+    private func run(_ title: String, _ body: @escaping (AppModel, @escaping (Double, String) -> Void) async throws -> Void) {
+        guard !isBusy else { return }
+        withAnimation(.spring(response: 0.4, dampingFraction: 1)) { activity = Activity(title: title, progress: 0, state: .working) }
+        work = Task {
+            let progress: (Double, String) -> Void = { [weak self] p, text in
+                self?.activity?.progress = p
+                self?.activity?.title = text
+            }
+            do {
+                try await body(self, progress)
+                activity = Activity(title: "Hotovo", progress: 1, state: .done)
+            } catch is CancellationError {
+                activity = Activity(title: "Zrušeno", progress: 0, state: .cancelled)
+            } catch {
+                let msg = error.localizedDescription
+                Log.write("Chyba: \(msg)")
+                activity = Activity(title: msg, progress: 0, state: .failed)
+            }
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            if activity?.state != .working { withAnimation(.spring(response: 0.4, dampingFraction: 1)) { activity = nil } }
+        }
+    }
+
+    func cancel() { work?.cancel() }
+
+    // MARK: helpers
+
+    static func safe(_ s: String) -> String { s.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "_", options: .regularExpression) }
+
+    static func sameSerial(_ a: String, _ b: String) -> Bool {
+        let x = a.drop { $0 == "0" }, y = b.drop { $0 == "0" }
+        return !x.isEmpty && x.caseInsensitiveCompare(y) == .orderedSame
+    }
+
+    static func appIdName(_ name: String) -> String {
+        let clean = name.replacingOccurrences(of: "[^A-Za-z0-9 ]", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        return String(("SideLoad " + (clean.isEmpty ? "App" : clean)).prefix(50))
+    }
+}
+
+/// Hands the PIN from the UI to the device thread that is waiting for it.
+final class PinChannel: @unchecked Sendable {
+    private let semaphore = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var value: String?
+    func wait() -> String? { semaphore.wait(); lock.lock(); defer { lock.unlock() }; return value }
+    func answer(_ v: String?) { lock.lock(); value = v; lock.unlock(); semaphore.signal() }
+}

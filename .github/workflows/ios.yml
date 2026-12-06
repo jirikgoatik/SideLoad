@@ -1,0 +1,61 @@
+name: iOS app
+
+on:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: brew install xcodegen xcbeautify
+
+      - name: idevice xcframework
+        env:
+          IDEVICE_VERSION: v0.1.68
+        run: |
+          mkdir -p Vendor/tmp
+          curl -fsSL -o Vendor/tmp/idevice.zip "https://github.com/jkcoxson/idevice/releases/download/${IDEVICE_VERSION}/idevice-xcframework-${IDEVICE_VERSION}.zip"
+          unzip -q Vendor/tmp/idevice.zip -d Vendor/tmp
+          FW=$(find Vendor/tmp -maxdepth 4 -name "*.xcframework" -type d | head -1)
+          echo "found: $FW"
+          rm -rf Vendor/IDevice.xcframework && mv "$FW" Vendor/IDevice.xcframework
+          find Vendor/IDevice.xcframework -maxdepth 3 | head -40
+          find Vendor/IDevice.xcframework -name "module.modulemap" -exec cat {} \;
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project SideLoadMobile.xcodeproj -scheme SideLoad -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | xcbeautify --renderer github-actions
+
+      - name: Package unsigned .ipa
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          mkdir -p out/Payload && cp -R "$APP" out/Payload/
+          (cd out && zip -qry SideLoad-iOS.ipa Payload)
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SideLoad-iOS
+          path: ios/out/SideLoad-iOS.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: ios/build.log
