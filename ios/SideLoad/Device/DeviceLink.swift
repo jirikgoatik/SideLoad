@@ -67,7 +67,7 @@ final class DeviceLink {
         defer { rp_pairing_file_free(pairing) }
 
         let port = RemotePairingPort.discover() ?? Self.rpFallbackPort
-        var addr = Self.sockaddr(Self.tunnelIP, port)
+        var addr = Self.makeAddress(Self.tunnelIP, port)
         var adapter: OpaquePointer?
         var handshake: OpaquePointer?
 
@@ -108,7 +108,7 @@ final class DeviceLink {
         }
         var pf: OpaquePointer?
         try data.withUnsafeBytes { try check(idevice_pairing_file_from_bytes($0.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &pf)) }
-        var addr = Self.sockaddr(Self.tunnelIP, Self.lockdownPort)
+        var addr = Self.makeAddress(Self.tunnelIP, Self.lockdownPort)
         var provider: OpaquePointer?
         let err = withUnsafePointer(to: &addr) { p in
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) { idevice_tcp_provider_new($0, pf, "SideLoad", &provider) }
@@ -143,7 +143,7 @@ final class DeviceLink {
             while true {
                 let chunk = fh.readData(ofLength: 4 * 1024 * 1024)
                 if chunk.isEmpty { break }
-                try chunk.withUnsafeBytes { try check(afc_file_write(file, $0.bindMemory(to: UInt8.self).baseAddress, UInt(chunk.count))) }
+                try chunk.withUnsafeBytes { try check(afc_file_write(file, $0.bindMemory(to: UInt8.self).baseAddress, chunk.count)) }
                 sent += chunk.count
                 progress(Double(sent) / Double(max(total, 1)))
             }
@@ -156,7 +156,7 @@ final class DeviceLink {
 
     // MARK: helpers
 
-    private static func sockaddr(_ ip: String, _ port: UInt16) -> sockaddr_in {
+    private static func makeAddress(_ ip: String, _ port: UInt16) -> sockaddr_in {
         var a = sockaddr_in()
         a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         a.sin_family = sa_family_t(AF_INET)
