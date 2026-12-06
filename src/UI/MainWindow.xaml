@@ -87,8 +87,9 @@
                 </Border>
 
                 <Grid x:Name="NavPanel" VerticalAlignment="Top">
-                    <Border x:Name="NavPill" Height="36" VerticalAlignment="Top" CornerRadius="8" Background="{DynamicResource NavSelected}">
-                        <Border.RenderTransform><TranslateTransform x:Name="NavPillY"/></Border.RenderTransform>
+                    <!-- closed rail: a 36×36 square centred under the icon; the open menu stretches it across the row -->
+                    <Border x:Name="NavPill" Width="36" Height="36" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="8" Background="{DynamicResource NavSelected}">
+                        <Border.RenderTransform><TranslateTransform x:Name="NavPillY" X="6"/></Border.RenderTransform>
                         <Border Width="3" Height="16" CornerRadius="1.5" Background="{DynamicResource Accent}" HorizontalAlignment="Left"/>
                     </Border>
                     <StackPanel>

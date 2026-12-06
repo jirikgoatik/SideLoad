@@ -187,6 +187,18 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         if (Theme.ReduceMotion) { Sidebar.BeginAnimation(WidthProperty, null); Sidebar.Width = open ? OpenWidth : RailWidth; }
         else Animate(Sidebar, WidthProperty, null, open ? OpenWidth : RailWidth, ms);
         Animate(SidebarSheet, OpacityProperty, null, open ? 1 : 0, open ? 180 : 220);
+        // selection: square under the icon on the rail, full row in the open menu
+        double pillW = open ? OpenWidth - 20 : 36, pillX = open ? 0 : 6;
+        if (Theme.ReduceMotion)
+        {
+            NavPill.BeginAnimation(WidthProperty, null); NavPill.Width = pillW;
+            NavPillY.BeginAnimation(TranslateTransform.XProperty, null); NavPillY.X = pillX;
+        }
+        else
+        {
+            Animate(NavPill, WidthProperty, null, pillW, ms);
+            Animate(NavPillY, TranslateTransform.XProperty, null, pillX, ms);
+        }
         // the full device card replaces the compact phone icon; its slot grows upward, lifting the avatar smoothly
         if (open) DeviceCard.Visibility = Visibility.Visible;
         AnimateDeviceHost(open, ms);
