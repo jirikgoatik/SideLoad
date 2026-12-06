@@ -63,6 +63,13 @@
                         <ComboBox x:Name="DeviceCombo" Margin="0,10,0,0" DisplayMemberPath="Display" SelectionChanged="DeviceCombo_SelectionChanged"/>
                         <TextBlock x:Name="DeviceHint" Style="{StaticResource Caption}" FontSize="11" LineHeight="15" Margin="2,8,0,0" Text="Connect the iPhone with a cable."/>
                         <Button x:Name="DriverButton" Content="Install iPhone driver" Visibility="Collapsed" Margin="0,10,0,0" FontSize="12" Click="InstallDriver_Click"/>
+                        <Button x:Name="CompanionButton" Visibility="Collapsed" Margin="0,10,0,0" FontSize="12" Click="InstallCompanion_Click"
+                                ToolTip="Signs SideLoad for iPhone and installs it on this device, linked to this PC">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE896;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="CompanionButtonText" Text="Install SideLoad app" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
                 </Grid>

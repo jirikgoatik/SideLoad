@@ -92,4 +92,57 @@ public static class MobileCompanion
         using var s = entry.Open();
         s.Write(config);
     }
+
+    /// <summary>The newest build from GitHub Actions (published as the "ios-latest" release).</summary>
+    public const string ReleaseUrl = "https://github.com/jirikgoatik/SideLoad/releases/download/ios-latest/SideLoad-iOS.ipa";
+
+    /// <summary>The .ipa shipped next to SideLoad.exe (companion\SideLoad-iOS.ipa), if any.</summary>
+    public static string? BundledIpa
+    {
+        get
+        {
+            var p = Path.Combine(AppContext.BaseDirectory, "companion", "SideLoad-iOS.ipa");
+            return File.Exists(p) ? p : null;
+        }
+    }
+
+    /// <summary>Finds the SideLoad for iPhone .ipa: bundled with the app, otherwise downloaded from GitHub (cached).</summary>
+    public static async Task<string> GetIpaAsync(IProgress<(int percent, string status)>? progress, CancellationToken ct)
+    {
+        if (BundledIpa is { } bundled) return bundled;
+
+        var cached = Path.Combine(AppPaths.Downloads, "SideLoad-iOS.ipa");
+        var tmp = cached + ".part";
+        try
+        {
+            progress?.Report((2, "Downloading SideLoad for iPhone…"));
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("SideLoad/1.0");
+            using var resp = await http.GetAsync(ReleaseUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!resp.IsSuccessStatusCode) throw new UserException($"Downloading SideLoad for iPhone failed ({(int)resp.StatusCode}).");
+            var total = resp.Content.Headers.ContentLength ?? 0;
+            await using (var src = await resp.Content.ReadAsStreamAsync(ct))
+            await using (var dst = File.Create(tmp))
+            {
+                var buf = new byte[81920];
+                long done = 0;
+                int n;
+                while ((n = await src.ReadAsync(buf, ct)) > 0)
+                {
+                    await dst.WriteAsync(buf.AsMemory(0, n), ct);
+                    done += n;
+                    if (total > 0) progress?.Report(((int)(done * 8 / total) + 2, $"Downloading SideLoad for iPhone… {done / 1048576.0:0.0} / {total / 1048576.0:0.0} MB"));
+                }
+            }
+            File.Move(tmp, cached, true);
+            Log.Write("Downloaded SideLoad for iPhone from GitHub.");
+            return cached;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && File.Exists(cached))
+        {
+            Log.Write($"Can't download SideLoad for iPhone ({ex.Message}); using the copy from before.");
+            return cached;
+        }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
 }

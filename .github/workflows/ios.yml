@@ -5,6 +5,9 @@ on:
     paths: ["ios/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -53,6 +56,15 @@ jobs:
         with:
           name: SideLoad-iOS
           path: ios/out/SideLoad-iOS.ipa
+
+      # the PC app downloads this when it has no bundled copy (device card → Install SideLoad on iPhone)
+      - name: Publish as the "ios-latest" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-latest --yes --cleanup-tag || true
+          gh release create ios-latest out/SideLoad-iOS.ipa --target "$GITHUB_SHA"             --title "SideLoad for iPhone (latest build)"             --notes "Unsigned build of commit $GITHUB_SHA. Install it with SideLoad on Windows: hover the sidebar, then click Install SideLoad app in the device card."
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -279,6 +279,36 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
     private void DeviceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         UpdateInstallButton();
+        UpdateCompanionButton();
+    }
+
+    // ================= SideLoad for iPhone (device card) =================
+
+    private void UpdateCompanionButton()
+    {
+        var device = SelectedDevice;
+        CompanionButton.Visibility = device != null ? Visibility.Visible : Visibility.Collapsed;
+        CompanionButton.IsEnabled = !_busy;
+        bool installed = device != null && _svc.Apps.Any(a => MobileCompanion.IsCompanion(a.BundleId) && a.DeviceUdid == device.Udid);
+        CompanionButtonText.Text = installed ? "Reinstall SideLoad app" : "Install SideLoad app";
+    }
+
+    private async void InstallCompanion_Click(object sender, RoutedEventArgs e)
+    {
+        var device = SelectedDevice;
+        if (device == null) return;
+        if (_svc.Settings.Mode == SigningMode.AppleId && string.IsNullOrEmpty(_svc.Settings.AppleId))
+        {
+            MessageBox.Show(this, "Sign in with your Apple ID first. SideLoad for iPhone is signed with it and shares its certificate with this PC.", "SideLoad");
+            ShowAccountPage();
+            return;
+        }
+        await RunBusyAsync($"Installing SideLoad on {device.Name}…", async (p, ct) =>
+        {
+            var ipa = await MobileCompanion.GetIpaAsync(p, ct);
+            await _svc.InstallAsync(ipa, device, this, p, ct);
+        });
+        UpdateCompanionButton();
     }
 
     // ================= install =================
@@ -759,7 +789,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         CancelButton.Visibility = Visibility.Visible;
         StatusText.Text = title;
         StatusProgress.Value = 0;
-        UpdateInstallButton();
+        UpdateInstallButton(); UpdateCompanionButton();
         SignInButton.IsEnabled = false;
         var progress = new Progress<(int percent, string status)>(p =>
         {
@@ -793,7 +823,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
             _busy = false;
             CancelButton.Visibility = Visibility.Collapsed;
             SignInButton.IsEnabled = true;
-            UpdateInstallButton();
+            UpdateInstallButton(); UpdateCompanionButton();
             RenderApps();
             var cts = _cts;
             _ = Task.Delay(6000).ContinueWith(_ => Dispatcher.BeginInvoke(() =>
