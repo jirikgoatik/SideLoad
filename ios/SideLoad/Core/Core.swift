@@ -13,27 +13,32 @@ final class Log: ObservableObject {
     static let shared = Log()
     @Published private(set) var lines: [String] = []
 
-    private let fileURL = Paths.documents.appendingPathComponent("sideload.log")
-    private let formatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss"
-        return f
-    }()
-
     nonisolated static func write(_ text: String) {
-        Task { @MainActor in shared.append(text) }
+        let line = "\(stamp())  \(text)"
+        fileQueue.sync { appendToFile(line) }          // on disk right away, so it survives a crash
+        Task { @MainActor in shared.append(line) }
     }
 
-    private func append(_ text: String) {
-        let line = "\(formatter.string(from: Date()))  \(text)"
+    private func append(_ line: String) {
         lines.append(line)
         if lines.count > 2000 { lines.removeFirst(lines.count - 2000) }
-        if let data = (line + "\n").data(using: .utf8) {
-            if let h = try? FileHandle(forWritingTo: fileURL) {
-                h.seekToEndOfFile(); h.write(data); try? h.close()
-            } else {
-                try? data.write(to: fileURL)
-            }
+    }
+
+    private nonisolated static let fileQueue = DispatchQueue(label: "sideload.log")
+    private nonisolated static let fileURL = Paths.documents.appendingPathComponent("sideload.log")
+
+    private nonisolated static func stamp() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f.string(from: Date())
+    }
+
+    private nonisolated static func appendToFile(_ line: String) {
+        guard let data = (line + "\n").data(using: .utf8) else { return }
+        if let h = try? FileHandle(forWritingTo: fileURL) {
+            h.seekToEndOfFile(); h.write(data); try? h.synchronize(); try? h.close()
+        } else {
+            try? data.write(to: fileURL)
         }
     }
 

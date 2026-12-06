@@ -29,8 +29,10 @@ enum Signer {
         try job.profile.write(to: profileURL)
         defer { try? fm.removeItem(at: profileURL) }
 
+        // zsign calls the completion block unconditionally when it finishes, so it must not be nil (that crashed the app)
         let ok = Zsign.sign(appPath: job.app.path, provisionPath: profileURL.path,
-                            p12Path: job.p12.path, p12Password: job.p12Password)
+                            p12Path: job.p12.path, p12Password: job.p12Password,
+                            completion: { success in Log.write(success ? "zsign: signed." : "zsign: signing failed.") })
         guard ok else { throw UserError("Signing failed (zsign). Check the certificate in Settings → Log.") }
     }
 

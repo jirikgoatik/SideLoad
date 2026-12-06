@@ -54,6 +54,20 @@ extension View {
         return g
     }
 
+    /// Apple's own large prominent button: Liquid Glass on iOS 26, filled before.
+    @ViewBuilder
+    func systemProminentButton() -> some View {
+        if #available(iOS 26.0, *) { self.buttonStyle(.glassProminent).controlSize(.large) }
+        else { self.buttonStyle(.borderedProminent).controlSize(.large) }
+    }
+
+    /// Apple's own large secondary button (a destructive role turns its text red).
+    @ViewBuilder
+    func systemButton() -> some View {
+        if #available(iOS 26.0, *) { self.buttonStyle(.glass).controlSize(.large) }
+        else { self.buttonStyle(.bordered).controlSize(.large) }
+    }
+
     /// iOS 26: the tab bar shrinks while scrolling down, like the system apps.
     @ViewBuilder
     func minimizingTabBar() -> some View {

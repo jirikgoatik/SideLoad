@@ -170,15 +170,19 @@ struct AccountView: View {
                                     Text("In the iPhone's keychain. Needed to refresh without asking.").font(.system(size: 12)).foregroundStyle(Palette.muted)
                                 }
                             }.tint(Palette.good)
-                            Button("Sign in") {
+                            Button {
                                 model.signIn(appleId: appleId.trimmingCharacters(in: .whitespaces), password: password, remember: remember)
                                 password = ""
+                            } label: {
+                                Text("Sign In").frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(PrimaryButtonStyle())
+                            .systemProminentButton()
                             .disabled(appleId.isEmpty || password.isEmpty || model.isBusy)
                             if model.hasPassword || model.session != nil {
-                                Button("Sign out", role: .destructive) { model.signOut() }
-                                    .buttonStyle(PrimaryButtonStyle(tint: Palette.bad))
+                                Button(role: .destructive) { model.signOut() } label: {
+                                    Text("Sign Out").frame(maxWidth: .infinity)
+                                }
+                                .systemButton()
                             }
                         }
                     }

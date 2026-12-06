@@ -41,7 +41,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
             LogBox.AppendText(line + Environment.NewLine);
             LogBox.ScrollToEnd();
         });
-        _svc.AppsChanged += () => Dispatcher.BeginInvoke(RenderApps);
+        _svc.AppsChanged += () => Dispatcher.BeginInvoke(() => { RenderApps(); UpdateCompanionButton(); });
         _svc.SessionChanged += () => Dispatcher.BeginInvoke(RenderAccount);
 
         LoadSettingsIntoUi();
@@ -291,7 +291,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         var device = SelectedDevice;
         CompanionButton.Visibility = device != null ? Visibility.Visible : Visibility.Collapsed;
         CompanionButton.IsEnabled = !_busy;
-        bool installed = device != null && _svc.Apps.Any(a => MobileCompanion.IsCompanion(a.BundleId) && a.DeviceUdid == device.Udid);
+        bool installed = device != null && _svc.Apps.Any(a => (MobileCompanion.IsCompanion(a.OriginalBundleId) || MobileCompanion.IsCompanion(a.BundleId)) && a.DeviceUdid == device.Udid);
         CompanionButtonText.Text = installed ? "Reinstall SideLoad app" : "Install SideLoad app";
     }
 

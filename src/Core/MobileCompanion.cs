@@ -106,18 +106,56 @@ public static class MobileCompanion
         }
     }
 
-    /// <summary>Finds the SideLoad for iPhone .ipa: bundled with the app, otherwise downloaded from GitHub (cached).</summary>
+    private const string ReleaseApi = "https://api.github.com/repos/jirikgoatik/SideLoad/releases/tags/ios-latest";
+
+    /// <summary>
+    /// The newest SideLoad for iPhone .ipa: compares the bundled copy (and the last download) with the
+    /// "ios-latest" GitHub release by SHA-256 and downloads the release when it's newer.
+    /// Offline it falls back to the bundled copy, then to the last download.
+    /// </summary>
     public static async Task<string> GetIpaAsync(IProgress<(int percent, string status)>? progress, CancellationToken ct)
     {
-        if (BundledIpa is { } bundled) return bundled;
-
         var cached = Path.Combine(AppPaths.Downloads, "SideLoad-iOS.ipa");
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("SideLoad/1.0");
+
+        string? latest = null;   // "sha256:<hex>" of the release asset
+        try
+        {
+            progress?.Report((1, "Checking for a newer SideLoad for iPhone…"));
+            using var meta = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var link = CancellationTokenSource.CreateLinkedTokenSource(ct, meta.Token);
+            using var doc = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync(ReleaseApi, link.Token));
+            foreach (var asset in doc.RootElement.GetProperty("assets").EnumerateArray())
+                if (asset.GetProperty("name").GetString() == "SideLoad-iOS.ipa" && asset.TryGetProperty("digest", out var d))
+                    latest = d.GetString();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Log.Write($"Can't check GitHub for SideLoad for iPhone ({ex.Message}); using the copy here.");
+        }
+
+        if (latest == null) return BundledIpa ?? (File.Exists(cached) ? cached : await DownloadAsync(http, cached, progress, ct));
+        if (BundledIpa is { } bundled && Sha(bundled) == latest) return bundled;
+        if (File.Exists(cached) && Sha(cached) == latest) return cached;
+
+        var file = await DownloadAsync(http, cached, progress, ct);
+        if (Sha(file) != latest) Log.Write("Warning: the downloaded SideLoad for iPhone doesn't match GitHub's checksum.");
+        return file;
+    }
+
+    private static string Sha(string path)
+    {
+        using var fs = File.OpenRead(path);
+        return "sha256:" + Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+    }
+
+    private static async Task<string> DownloadAsync(HttpClient http, string cached, IProgress<(int percent, string status)>? progress, CancellationToken ct)
+    {
         var tmp = cached + ".part";
         try
         {
             progress?.Report((2, "Downloading SideLoad for iPhone…"));
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("SideLoad/1.0");
             using var resp = await http.GetAsync(ReleaseUrl, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!resp.IsSuccessStatusCode) throw new UserException($"Downloading SideLoad for iPhone failed ({(int)resp.StatusCode}).");
             var total = resp.Content.Headers.ContentLength ?? 0;
@@ -135,12 +173,7 @@ public static class MobileCompanion
                 }
             }
             File.Move(tmp, cached, true);
-            Log.Write("Downloaded SideLoad for iPhone from GitHub.");
-            return cached;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException && File.Exists(cached))
-        {
-            Log.Write($"Can't download SideLoad for iPhone ({ex.Message}); using the copy from before.");
+            Log.Write("Downloaded the newest SideLoad for iPhone from GitHub.");
             return cached;
         }
         finally { try { File.Delete(tmp); } catch { } }

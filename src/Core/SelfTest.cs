@@ -156,6 +156,14 @@ public static class SelfTest
         }
         catch (Exception ex) { Fail("iPhone link: " + ex.Message); }
 
+        // 5c) SideLoad for iPhone: the copy the device card installs is GitHub's newest build
+        try
+        {
+            var ipa = await MobileCompanion.GetIpaAsync(null, CancellationToken.None);
+            Ok($"iPhone app: {(ipa == MobileCompanion.BundledIpa ? "bundled copy is GitHub's newest" : "downloaded newer build from GitHub")} ({new FileInfo(ipa).Length / 1024} KB)");
+        }
+        catch (Exception ex) { Fail("iPhone app download: " + ex.Message); }
+
         // 6) live: anisette + GSA init for a non-existent account
         var settings = Settings.Load();
         if (Environment.GetEnvironmentVariable("SIDELOAD_ANISETTE") is { Length: > 0 } ani) settings.AnisetteUrl = ani;
