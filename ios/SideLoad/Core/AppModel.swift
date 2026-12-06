@@ -447,7 +447,9 @@ final class AppModel: ObservableObject {
     }
 
     func checkVPN() {
-        vpnOn = VPN.isOn
+        let on = VPN.isOn
+        if on != vpnOn { Log.write(on ? "LocalDevVPN detected (\(VPN.tunnelAddress ?? "scoped VPN"))." : "No VPN tunnel found.") }
+        vpnOn = on
         guard vpnOn else { return }
         vpnPoll?.invalidate(); vpnPoll = nil
         if showVPNGuide { showVPNGuide = false }
