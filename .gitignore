@@ -13,3 +13,4 @@ ios/Vendor/
 ios/*.xcodeproj/
 DerivedData/
 .DS_Store
+release-ios/
