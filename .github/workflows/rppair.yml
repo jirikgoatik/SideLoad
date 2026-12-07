@@ -1,0 +1,34 @@
+name: rppair (Windows)
+
+on:
+  push:
+    paths: ["tools/rppair/**", ".github/workflows/rppair.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: tools/rppair
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rppair
+          path: tools/rppair/target/release/rppair.exe
+      - name: Publish as the "rppair-latest" release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release delete rppair-latest --yes --cleanup-tag || true
+          gh release create rppair-latest target/release/rppair.exe --target "$GITHUB_SHA" --title "rppair (latest build)" --notes "RemotePairing record maker used by SideLoad for Windows. Commit $GITHUB_SHA."

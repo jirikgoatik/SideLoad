@@ -22,6 +22,8 @@
   <ItemGroup>
     <Resource Include="SideLoad.ico" />
     <None Include="..\tools\zsign\zsign.exe" Link="tools\zsign\zsign.exe" CopyToOutputDirectory="PreserveNewest" />
+    <!-- makes RemotePairing records over USB (built by .github/workflows/rppair.yml from tools\rppair) -->
+    <None Include="..\tools\rppair\rppair.exe" Link="tools\rppair.exe" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\tools\rppair\rppair.exe')" />
     <!-- the iPhone app from CI (release-ios\), shipped so the device card can install it offline -->
     <None Include="..\release-ios\SideLoad-iOS.ipa" Link="companion\SideLoad-iOS.ipa" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\release-ios\SideLoad-iOS.ipa')" />
   </ItemGroup>

@@ -75,6 +75,7 @@ final class AppModel: ObservableObject {
         if !b.appleId.isEmpty { settings.appleId = b.appleId }
         if let t = b.teamId { settings.teamId = t; settings.teamName = b.teamName }
         if let pf = b.pairingFile { try? PairingStore.save(pf) }
+        if let rp = b.rpPairingFile { RPPairingStore.save(rp); Log.write("Got a RemotePairing record from the computer.") }
         if let der = b.certificateDER, let key = b.certificateKeyDER, let team = b.teamId {
             settings.certificate = CertificateRecord(teamId: team, certificateId: b.certificateId ?? "",
                                                      serialNumber: b.certificateSerial ?? "", certDER: der,

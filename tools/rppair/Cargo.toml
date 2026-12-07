@@ -1,0 +1,13 @@
+[package]
+name = "rppair"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+idevice = { version = "=0.1.68", features = ["usbmuxd", "remote_pairing", "pair", "xpc", "rsd"] }
+tokio = { version = "1", features = ["rt", "macros"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

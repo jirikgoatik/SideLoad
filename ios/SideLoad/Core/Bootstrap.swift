@@ -15,6 +15,7 @@ struct Bootstrap {
     var certificateId: String?
     var certificateSerial: String?
     var pairingFile: Data?
+    var rpPairingFile: Data?            // RemotePairing record the PC made over USB (iOS 17.4+)
     var pcName: String
     var pcHosts: [String]
     var pcPort: Int
@@ -35,6 +36,7 @@ struct Bootstrap {
             certificateId: d.str("CertificateID"),
             certificateSerial: d.str("CertificateSerial"),
             pairingFile: d.data("PairingFile"),
+            rpPairingFile: d.data("RPPairingFile"),
             pcName: d.str("PCName") ?? "Computer",
             pcHosts: d.arr("PCHosts")?.compactMap { $0 as? String } ?? [],
             pcPort: d.int("PCPort") ?? 51888,

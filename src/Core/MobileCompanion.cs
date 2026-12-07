@@ -74,6 +74,8 @@ public static class MobileCompanion
 
         try { d["PairingFile"] = Usbmux.ReadPairingFile(device.Udid); }
         catch (Exception ex) { Log.Write($"Can't read the pairing file: {ex.Message}"); }
+        var rp = RemotePairing.Get(device);
+        if (rp != null) d["RPPairingFile"] = rp;
 
         return Plist.ToXmlBytes(d);
     }
