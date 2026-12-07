@@ -44,19 +44,106 @@ final class DeviceLink {
     // MARK: connection
 
     private func withServices(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
-        // iOS 17.4+: RemotePairing tunnel on port 49152 (SideStore's way; 26.4+ refuses network lockdown
-        // services). If the tunnel can't even be set up, fall back to lockdown → CoreDeviceProxy → RSD.
-        if #available(iOS 17.4, *) {
-            var reached = false
-            do {
-                try withRemotePairing { afc, ip in reached = true; try body(afc, ip) }
-            } catch where !reached && PairingStore.exists {
-                Log.write("Device: RemotePairing failed (\(error.localizedDescription)); trying CoreDeviceProxy.")
-                try withCoreDeviceProxy(body)
-            }
+        guard #available(iOS 17.4, *) else {
+            if #available(iOS 17.0, *) { try withCoreDeviceProxy(body) } else { try withLockdown(body) }
             return
         }
-        if #available(iOS 17.0, *) { try withCoreDeviceProxy(body) } else { try withLockdown(body) }
+        // Like SideStore + iloader: a RemotePairing record (asked for once through lockdown with the PC's
+        // pair record), then a RemotePairing tunnel to port 49152 → RSD → AFC + installer.
+        if RPPairingStore.load() == nil, PairingStore.exists { prepareViaLockdown() }
+        var reached = false
+        if RPPairingStore.load() != nil {
+            do {
+                try withRemotePairing { afc, ip in reached = true; try body(afc, ip) }
+                return
+            } catch where !reached && PairingStore.exists {
+                Log.write("Device: RemotePairing failed (\(error.localizedDescription)); trying CoreDeviceProxy.")
+            }
+        }
+        guard PairingStore.exists else {
+            throw UserError("No pairing file yet. Connect this iPhone to SideLoad on your computer once (USB), or load a pairing file in Settings.")
+        }
+        do {
+            try withCoreDeviceProxy { afc, ip in reached = true; try body(afc, ip) }
+        } catch where !reached {
+            Log.write("Device: CoreDeviceProxy failed (\(error.localizedDescription)); trying plain lockdown.")
+            try withLockdown(body)
+        }
+    }
+
+    /// Lockdown over LocalDevVPN with the PC's pair record: turn on Wi-Fi debugging (what Xcode / iloader
+    /// do; iOS refuses network services without it) and ask remotepairingd for a RemotePairing record.
+    private func prepareViaLockdown() {
+        Log.write("Device: setting up RemotePairing through lockdown (\(Self.tunnelIP))…")
+        do {
+            // 1. EnableWifiDebugging (best effort; lockdownd_connect frees the provider itself on error)
+            if let provider = try? lockdownProvider() {
+                var ld: OpaquePointer?
+                if let e = lockdownd_connect(provider, &ld) {
+                    Log.write("Device: lockdown connect: \(describe(e))")
+                } else {
+                    defer { lockdownd_client_free(ld); idevice_provider_free(provider) }
+                    if let pf = loadPairRecord() {
+                        defer { idevice_pairing_file_free(pf) }
+                        if let e = lockdownd_start_session(ld, pf) {
+                            Log.write("Device: lockdown session: \(describe(e))")
+                        } else {
+                            let v = plist_new_bool(1)
+                            defer { plist_free(v) }
+                            if let e = lockdownd_set_value(ld, "EnableWifiDebugging", v, "com.apple.mobile.wireless_lockdown") {
+                                Log.write("Device: Wi-Fi debugging: \(describe(e))")
+                            } else {
+                                Log.write("Device: Wi-Fi debugging on.")
+                            }
+                        }
+                    }
+                }
+            }
+            // 2. RemotePairing record through com.apple.dt.remotepairingdeviced.lockdown
+            let provider = try lockdownProvider()
+            defer { idevice_provider_free(provider) }
+            var handle: OpaquePointer?
+            try check(remote_pairing_lockdown_connect(provider, "SideLoad", &handle), hint: "(remotepairing service)")
+            defer { remote_pairing_lockdown_free(handle) }
+            var rpf: OpaquePointer?
+            try check(rp_pairing_file_generate("SideLoad-\(UUID().uuidString.prefix(6))", &rpf))
+            defer { rp_pairing_file_free(rpf) }
+            try check(remote_pairing_lockdown_pair(handle, rpf, nil), hint: "(remotepairing pair)")
+            var out: UnsafeMutablePointer<UInt8>?
+            var len: UInt = 0
+            try check(rp_pairing_file_to_bytes(rpf, &out, &len))
+            if let out { RPPairingStore.save(Data(bytes: out, count: Int(len))); idevice_data_free(out, len) }
+            Log.write("Device: RemotePairing record saved.")
+        } catch {
+            Log.write("Device: RemotePairing setup failed (\(error.localizedDescription)).")
+        }
+    }
+
+    private func loadPairRecord() -> OpaquePointer? {
+        guard let data = try? Data(contentsOf: PairingStore.url) else { return nil }
+        var pf: OpaquePointer?
+        let e = data.withUnsafeBytes { idevice_pairing_file_from_bytes($0.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &pf) }
+        if let e { idevice_error_free(e); return nil }
+        return pf
+    }
+
+    /// TCP provider to this iPhone's lockdownd through LocalDevVPN (takes its own copy of the pair record).
+    private func lockdownProvider() throws -> OpaquePointer {
+        guard let pf = loadPairRecord() else {
+            throw UserError("Pairing file missing. Connect this iPhone to SideLoad on your computer once (USB).")
+        }
+        var addr = Self.makeAddress(Self.tunnelIP, Self.lockdownPort)
+        var provider: OpaquePointer?
+        let err = withUnsafePointer(to: &addr) { p in
+            p.withMemoryRebound(to: sockaddr.self, capacity: 1) { idevice_tcp_provider_new($0, pf, "SideLoad", &provider) }
+        }
+        try check(err, hint: "Turn on LocalDevVPN and try again.")
+        return provider!
+    }
+
+    private func describe(_ e: UnsafeMutablePointer<IdeviceFfiError>) -> String {
+        defer { idevice_error_free(e) }
+        return e.pointee.message.map { String(cString: $0) } ?? "error \(e.pointee.code)"
     }
 
     private func withCoreDeviceProxy(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
@@ -100,17 +187,13 @@ final class DeviceLink {
     }
 
     private func withRemotePairing(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
-        // our own RP pairing file, made on this iPhone the first time (the device asks for a PIN once)
+        guard let data = RPPairingStore.load() else { throw UserError("No RemotePairing record.") }
         var pairing: OpaquePointer?
-        if let data = RPPairingStore.load() {
-            try data.withUnsafeBytes { try check(rp_pairing_file_from_bytes($0.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &pairing)) }
-        } else {
-            try check(rp_pairing_file_generate("SideLoad", &pairing))
-        }
+        try data.withUnsafeBytes { try check(rp_pairing_file_from_bytes($0.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &pairing)) }
         defer { rp_pairing_file_free(pairing) }
 
         let port = Self.rpFallbackPort          // remotepairingd listens on 49152 (Bonjour doesn't cross the tunnel)
-        Log.write("Device: RemotePairing via \(Self.tunnelIP):\(port)\(RPPairingStore.load() == nil ? ", pairing first (the iPhone shows a code)" : "")…")
+        Log.write("Device: RemotePairing tunnel via \(Self.tunnelIP):\(port)…")
         var addr = Self.makeAddress(Self.tunnelIP, port)
         var adapter: OpaquePointer?
         var handshake: OpaquePointer?

@@ -177,6 +177,12 @@ public static class DeviceService
             var err = Lib.Lockdown.lockdownd_set_value(lockdown, "com.apple.mobile.wireless_lockdown", "EnableWifiConnections", value);
             value.SetHandleAsInvalid(); // lockdownd_set_value takes ownership of the node
             Log.Write(err == LockdownError.Success ? "Wi-Fi sync turned on (the PC can refresh without a cable)." : $"Can't turn on Wi-Fi sync ({err}).");
+            // Wi-Fi debugging (what Xcode / iloader turn on): newer iOS only starts services over the
+            // network (the iPhone app's LocalDevVPN path) when this is set.
+            var dbg = Lib.Plist.plist_new_bool((char)1);
+            var err2 = Lib.Lockdown.lockdownd_set_value(lockdown, "com.apple.mobile.wireless_lockdown", "EnableWifiDebugging", dbg);
+            dbg.SetHandleAsInvalid();
+            Log.Write(err2 == LockdownError.Success ? "Wi-Fi debugging turned on." : $"Can't turn on Wi-Fi debugging ({err2}).");
         }
         catch (Exception ex) { Log.Write($"Can't turn on Wi-Fi sync: {ex.Message}"); }
         finally { DeviceLock.Release(); }
