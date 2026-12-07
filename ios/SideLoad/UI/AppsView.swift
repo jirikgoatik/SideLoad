@@ -6,9 +6,6 @@ struct AppsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Apps signed with a free Apple ID last 7 days. REFRESH renews them on this iPhone; while your computer is online, the computer button lets it do the work instead.")
-                    .font(.system(size: 15)).foregroundStyle(Palette.muted)
-
                 SelfRow()
 
                 ForEach(model.apps.sorted { $0.expires < $1.expires }) { app in AppRow(app: app) }
@@ -35,11 +32,6 @@ struct AppsView: View {
         }
         .background(Palette.background.ignoresSafeArea())
         .navigationTitle("My apps")
-        .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
-                Button { model.refreshAll() } label: { Image(systemName: "arrow.clockwise") }.disabled(model.isBusy)
-            }
-        }
         .refreshable { await model.refreshPCState() }
     }
 }
@@ -87,14 +79,8 @@ struct AppRow: View {
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
                     ExpiryView(expires: app.expires).padding(.top, 2)
                 }
-                Button("REFRESH") { model.refresh(app) }
-                    .buttonStyle(PillButtonStyle())
-                    .disabled(model.isBusy)
-                if model.pcName != nil {
-                    Button { model.refreshViaPC(bundleId: app.bundleId, name: app.name) } label: { PCButtonLabel() }
-                        .buttonStyle(.plain)
-                        .disabled(model.isBusy)
-                        .accessibilityLabel("Refresh via computer")
+                RefreshButton { pc in
+                    pc ? model.refreshViaPC(bundleId: app.bundleId, name: app.name) : model.refresh(app)
                 }
             }
         }
@@ -113,14 +99,9 @@ struct SelfRow: View {
                     if let exp = selfExpiry { ExpiryView(expires: exp).padding(.top, 2) }
                     else { Text("This app").font(.system(size: 12)).foregroundStyle(Palette.muted) }
                 }
-                Button("REFRESH") { model.refreshSelf() }
-                    .buttonStyle(PillButtonStyle())
-                    .disabled(model.isBusy)
-                if model.pcName != nil, let id = Bundle.main.bundleIdentifier {
-                    Button { model.refreshViaPC(bundleId: id, name: "SideLoad") } label: { PCButtonLabel() }
-                        .buttonStyle(.plain)
-                        .disabled(model.isBusy)
-                        .accessibilityLabel("Refresh via computer")
+                RefreshButton { pc in
+                    if pc, let id = Bundle.main.bundleIdentifier { model.refreshViaPC(bundleId: id, name: "SideLoad") }
+                    else { model.refreshSelf() }
                 }
             }
         }
@@ -135,14 +116,21 @@ struct SelfRow: View {
 }
 import SwiftUI
 
-/// The round computer button next to REFRESH: shown only while the computer is online, refreshes through it.
-struct PCButtonLabel: View {
+/// REFRESH: through the computer while it's online (with its icon in the button), otherwise on this iPhone.
+struct RefreshButton: View {
+    @EnvironmentObject var model: AppModel
+    let action: (_ viaPC: Bool) -> Void
+
     var body: some View {
-        Image(systemName: "desktopcomputer")
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(Palette.accent)
-            .frame(width: 30, height: 30)
-            .liquidGlass(in: Circle(), tint: Palette.accent.opacity(0.14), interactive: true, fallback: Palette.accent.opacity(0.12))
-            .contentShape(Circle())
+        let pc = model.pcName != nil
+        Button { action(pc) } label: {
+            HStack(spacing: 6) {
+                if pc { Image(systemName: "desktopcomputer").font(.system(size: 12, weight: .semibold)) }
+                Text("REFRESH")
+            }
+        }
+        .buttonStyle(PillButtonStyle())
+        .disabled(model.isBusy)
+        .accessibilityLabel(pc ? "Refresh via computer" : "Refresh")
     }
 }

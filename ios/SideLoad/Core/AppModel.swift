@@ -23,6 +23,9 @@ final class AppModel: ObservableObject {
     @Published var alert: String?
     @Published private(set) var vpnOn = VPN.isOn
     @Published var showVPNGuide = false                  // "turn on LocalDevVPN" sheet
+    @Published private(set) var vpnAddressesOK = !VPN.needsSubnetSetup
+    @Published var showAddressGuide = false              // iOS 26.4+: LocalDevVPN addresses in the Wi-Fi subnet
+    var deviceReady: Bool { vpnOn && vpnAddressesOK }
 
     let pc = PCLink()
     /// Rebuilt when the server in Settings changes (it holds its own copy of the settings).
@@ -432,23 +435,31 @@ final class AppModel: ObservableObject {
     private func onDevice(_ title: String, _ body: @escaping Work) {
         guard !isBusy else { Log.write("Busy, ignored: \(title)"); return }
         checkVPN()
-        if vpnOn { run(title, body); return }
-        Log.write("LocalDevVPN is off; waiting for it before: \(title)")
+        if deviceReady { run(title, body); return }
         vpnPending = (title, body)
-        showVPNGuide = true
-        if VPN.hasShortcut { VPN.runShortcut() }
+        if !vpnOn {
+            Log.write("LocalDevVPN is off; waiting for it before: \(title)")
+            showVPNGuide = true
+            if VPN.hasShortcut { VPN.runShortcut() }
+        } else {
+            Log.write("LocalDevVPN runs on \(VPN.tunnel.map { VPN.text($0.addr) } ?? "?"), outside the Wi-Fi subnet; iOS 26.4+ refuses that. Waiting before: \(title)")
+            showAddressGuide = true
+        }
     }
 
     func checkVPN() {
         let on = VPN.isOn
         if on != vpnOn { Log.write(on ? "LocalDevVPN detected (\(VPN.tunnelAddress ?? "scoped VPN"))." : "No VPN tunnel found.") }
         vpnOn = on
-        guard vpnOn else { return }
+        vpnAddressesOK = !VPN.needsSubnetSetup
+        if on && !vpnAddressesOK && showVPNGuide && vpnPending != nil { showVPNGuide = false; showAddressGuide = true }
+        guard deviceReady else { return }
         vpnPoll?.invalidate(); vpnPoll = nil
         if showVPNGuide { showVPNGuide = false }
+        if showAddressGuide { showAddressGuide = false }
         if let p = vpnPending {
             vpnPending = nil
-            Log.write("LocalDevVPN is on.")
+            Log.write("LocalDevVPN is on; connecting to \(VPN.peerIP).")
             run(p.title, p.body)
         }
     }
@@ -469,6 +480,7 @@ final class AppModel: ObservableObject {
     func guideClosed(continueAnyway: Bool) {
         vpnPoll?.invalidate(); vpnPoll = nil
         showVPNGuide = false
+        showAddressGuide = false
         guard let p = vpnPending else { return }
         vpnPending = nil
         if continueAnyway { run(p.title, p.body) } else { Log.write("Cancelled, LocalDevVPN wasn't on: \(p.title)") }

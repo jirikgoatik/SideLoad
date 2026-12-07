@@ -58,6 +58,9 @@ struct RootView: View {
         .sheet(isPresented: Binding(get: { model.showVPNGuide && !showAccount }, set: { if !$0 { model.guideClosed(continueAnyway: false) } })) {
             VPNGuideView()
         }
+        .sheet(isPresented: Binding(get: { model.showAddressGuide && !showAccount }, set: { if !$0 { model.guideClosed(continueAnyway: false) } })) {
+            VPNAddressGuideView()
+        }
         // a sheet can't open over another one from here: while Account is open, it shows the code sheets itself
         .codeSheets(model, enabled: !showAccount)
         .alert("SideLoad", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {

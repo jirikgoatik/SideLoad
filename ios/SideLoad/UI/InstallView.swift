@@ -79,9 +79,11 @@ struct StatusCard: View {
                     color: model.hasPassword || model.session != nil ? Palette.good : Palette.warn)
                 Divider().padding(.leading, 52)
                 row(icon: "lock.shield", title: "LocalDevVPN",
-                    detail: model.vpnOn ? "Connected" : "Off – needed to install and refresh",
+                    detail: !model.vpnOn ? "Off – needed to install and refresh"
+                        : model.vpnAddressesOK ? "Connected" : "Needs Wi-Fi addresses (iOS 26.4+)",
                     color: Palette.good,
-                    action: model.vpnOn ? nil : ("Turn On", { model.turnOnVPN() }))
+                    action: !model.vpnOn ? ("Turn On", { model.turnOnVPN() })
+                        : model.vpnAddressesOK ? nil : ("Set Up", { model.showAddressGuide = true }))
                 Divider().padding(.leading, 52)
                 row(icon: "desktopcomputer", title: "Computer",
                     detail: model.pcName.map { "\($0) · online" } ?? (model.isLinkedToPC ? "Offline – refresh on iPhone only" : "Not linked"),

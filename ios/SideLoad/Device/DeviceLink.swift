@@ -8,13 +8,8 @@ import IDevice
 /// Like SideStore: classic lockdown (port 62078) with the pair record the PC put in, plus heartbeat,
 /// on every iOS version. Without a pair record (iOS 17.4+ only): RemotePairing tunnel → RSD → AFC + installation_proxy.
 final class DeviceLink {
-    /// LocalDevVPN's peer address ("Device IP" in SideStore); 10.7.0.1 unless changed in LocalDevVPN.
-    static var tunnelIP: String {
-        let ip = UserDefaults.standard.string(forKey: "vpn.peerIP")?.trimmingCharacters(in: .whitespaces) ?? ""
-        return ip.isEmpty ? "10.7.0.1" : ip
-    }
-    static let rpFallbackPort: UInt16 = 49152
-    static let lockdownPort: UInt16 = 62078
+    /// LocalDevVPN's Device IP (see VPN.peerIP).
+    static var tunnelIP: String { VPN.peerIP }
 
     /// Called (on a background thread) when the device shows a pairing PIN; return nil to cancel.
     var askForPIN: (() -> String?)?
