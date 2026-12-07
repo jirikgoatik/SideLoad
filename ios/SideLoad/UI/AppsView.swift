@@ -105,6 +105,12 @@ struct SelfRow: View {
                     Text("SideLoad").font(.system(size: 16, weight: .semibold))
                     if let exp = selfExpiry { ExpiryView(expires: exp).padding(.top, 2) }
                     else { Text("This app").font(.system(size: 12)).foregroundStyle(Palette.muted) }
+                    if model.updateAvailable {
+                        Button { model.updateSelf() } label: {
+                            Label("Update available", systemImage: "arrow.down.circle.fill").font(.system(size: 12, weight: .semibold))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Palette.accent).disabled(model.isBusy)
+                    }
                 }
                 RefreshButton { pc in
                     if pc, let id = Bundle.main.bundleIdentifier { model.refreshViaPC(bundleId: id, name: "SideLoad") }

@@ -53,7 +53,6 @@ public static class MobileCompanion
             ["Created"] = DateTime.UtcNow,
             ["UDID"] = device.Udid,
             ["DeviceName"] = device.Name,
-            ["AppleID"] = settings.AppleId,
             ["PCName"] = Environment.MachineName,
             ["PCHosts"] = LocalAddresses().Cast<object>().ToList(),
             ["PCPort"] = (long)settings.CompanionPort,

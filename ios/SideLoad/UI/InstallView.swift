@@ -75,7 +75,7 @@ struct StatusCard: View {
         Card(padding: 0) {
             VStack(spacing: 0) {
                 row(icon: "person.crop.circle", title: "Apple ID",
-                    detail: model.settings.appleId.isEmpty ? "Not signed in" : model.settings.appleId,
+                    detail: model.session != nil || model.hasPassword ? "Signed in" : "Not signed in",
                     color: model.hasPassword || model.session != nil ? Palette.good : Palette.warn)
                 Divider().padding(.leading, 52)
                 row(icon: "lock.shield", title: "LocalDevVPN",

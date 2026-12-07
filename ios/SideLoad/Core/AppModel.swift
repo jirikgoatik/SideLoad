@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     @Published var showVPNGuide = false                  // "turn on LocalDevVPN" sheet
     @Published private(set) var vpnAddressesOK = !VPN.needsSubnetSetup
     @Published var showAddressGuide = false              // iOS 26.4+: LocalDevVPN addresses in the Wi-Fi subnet
+    @Published private(set) var updateAvailable = false  // a newer SideLoad build is on GitHub
     var deviceReady: Bool { vpnOn && vpnAddressesOK }
 
     let pc = PCLink()
@@ -61,6 +62,39 @@ final class AppModel: ObservableObject {
     init() {
         importBootstrapIfNewer()
         Task { await configurePC(); await refreshPCState() }
+        Task { await checkForUpdate() }
+    }
+
+    // MARK: updating SideLoad itself (newest GitHub Actions build, signed and installed right here)
+
+    static let latestIpaURL = URL(string: "https://github.com/jirikgoatik/SideLoad/releases/download/ios-latest/SideLoad-iOS.ipa")!
+    private static let latestReleaseAPI = URL(string: "https://api.github.com/repos/jirikgoatik/SideLoad/releases/tags/ios-latest")!
+    /// Commit this build was made from (CI writes it into Info.plist).
+    static var buildCommit: String? { Bundle.main.object(forInfoDictionaryKey: "SideLoadCommit") as? String }
+
+    func checkForUpdate() async {
+        var req = URLRequest(url: Self.latestReleaseAPI)
+        req.setValue("SideLoad-iOS", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let latest = json["target_commitish"] as? String else { return }
+        updateAvailable = Self.buildCommit.map { $0 != latest } ?? true
+    }
+
+    /// Downloads the newest SideLoad, signs it with this Apple ID and installs it over itself. No computer needed.
+    func updateSelf() {
+        onDevice("Updating SideLoad…") { model, progress in
+            progress(0.01, "Downloading the newest SideLoad…")
+            let (tmp, resp) = try await URLSession.shared.download(from: Self.latestIpaURL)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw UserError("Can't download the update. Try again later.") }
+            let ipa = Paths.ipas.appendingPathComponent("SideLoad-update.ipa")
+            try? FileManager.default.removeItem(at: ipa)
+            try FileManager.default.moveItem(at: tmp, to: ipa)
+            try await model.installCore(ipa: ipa, progress: progress, keepBundleId: Bundle.main.bundleIdentifier)
+            model.updateAvailable = false
+        }
     }
 
     // MARK: bootstrap from the PC
@@ -72,7 +106,6 @@ final class AppModel: ObservableObject {
         guard b.created.timeIntervalSince1970 > last else { return }
 
         if !b.udid.isEmpty { Keychain.setString(b.udid, for: "device.udid") }
-        if !b.appleId.isEmpty { settings.appleId = b.appleId }
         if let t = b.teamId { settings.teamId = t; settings.teamName = b.teamName }
         if let pf = b.pairingFile { try? PairingStore.save(pf) }
         if let rp = b.rpPairingFile { RPPairingStore.save(rp); Log.write("Got a RemotePairing record from the computer.") }

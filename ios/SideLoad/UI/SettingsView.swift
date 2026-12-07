@@ -37,7 +37,7 @@ struct SettingsView: View {
                     VStack(spacing: 0) {
                         Button {
                             RPPairingStore.reset()
-                            model.alert = "Pairing deleted. The iPhone will show a code again on the next install."
+                            model.alert = "Pairing deleted. Connect the iPhone to SideLoad on your computer with a cable and click Update SideLoad app to pair again."
                         } label: {
                             NavRow(icon: "link", title: "Pair again", subtitle: "When installing reports a pairing error")
                         }
@@ -64,6 +64,17 @@ struct SettingsView: View {
                     }
                 }
                 .buttonStyle(.plain)
+
+                SectionLabel(text: "SideLoad app")
+                Card(padding: 0) {
+                    Button { model.updateSelf() } label: {
+                        NavRow(icon: "arrow.down.circle", title: model.updateAvailable ? "Update SideLoad" : "Reinstall newest SideLoad",
+                               subtitle: model.updateAvailable ? "A new version is ready. Installs on this iPhone, no computer needed."
+                                                               : "You have the newest version.")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isBusy)
+                }
 
                 SectionLabel(text: "Diagnostics")
                 Card(padding: 0) {
@@ -202,7 +213,6 @@ struct AccountView: View {
             .navigationTitle("Account")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear { appleId = model.settings.appleId }
             .codeSheets(model)
             // signed in: nothing left to do here
             .onChange(of: model.session != nil) { signedIn in if signedIn { dismiss() } }

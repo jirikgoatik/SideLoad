@@ -32,7 +32,7 @@ struct SideLoadApp: App {
                 }
         }
         .onChange(of: phase) { p in
-            if p == .active { model.checkVPN(); Task { await model.refreshPCState() } }
+            if p == .active { model.checkVPN(); Task { await model.refreshPCState(); await model.checkForUpdate() } }
         }
     }
 }

@@ -172,7 +172,7 @@ final class GSA {
             throw UserError("The Xcode token is missing from the response.")
         }
         let expiry = (t["expiry"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date().addingTimeInterval(12 * 3600)
-        Log.write("Signed in as \(appleId).")
+        Log.write("Signed in to Apple ID.")
         return AppleSession(appleId: appleId, dsid: dsid, xcodeToken: token, expires: expiry)
     }
 }

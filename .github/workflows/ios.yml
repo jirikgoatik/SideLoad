@@ -57,6 +57,8 @@ jobs:
       - name: Package unsigned .ipa
         run: |
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          # lets the app see when GitHub has a newer build (Settings → Update SideLoad)
+          /usr/libexec/PlistBuddy -c "Add :SideLoadCommit string $GITHUB_SHA" "$APP/Info.plist"
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
           (cd out && zip -qry SideLoad-iOS.ipa Payload)
           ls -la out
