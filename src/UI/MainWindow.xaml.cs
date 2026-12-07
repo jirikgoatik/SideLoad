@@ -317,13 +317,38 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
 
     // ================= SideLoad for iPhone (device card) =================
 
+    // per device: is SideLoad for iPhone actually on it (asked from the iPhone, not from our records)
+    private readonly Dictionary<string, bool> _companionOnDevice = new();
+    private readonly HashSet<string> _companionChecking = new();
+
+    private bool CompanionInstalled(IosDevice device) =>
+        _companionOnDevice.TryGetValue(device.Udid, out var on)
+            ? on
+            : _svc.Apps.Any(a => (MobileCompanion.IsCompanion(a.OriginalBundleId) || MobileCompanion.IsCompanion(a.BundleId)) && a.DeviceUdid == device.Udid);
+
     private void UpdateCompanionButton()
     {
         var device = SelectedDevice;
         CompanionButton.Visibility = device != null ? Visibility.Visible : Visibility.Collapsed;
         CompanionButton.IsEnabled = !_busy;
-        bool installed = device != null && _svc.Apps.Any(a => (MobileCompanion.IsCompanion(a.OriginalBundleId) || MobileCompanion.IsCompanion(a.BundleId)) && a.DeviceUdid == device.Udid);
-        CompanionButtonText.Text = installed ? "Reinstall SideLoad app" : "Install SideLoad app";
+        if (device == null) return;
+        CompanionButtonText.Text = CompanionInstalled(device) ? "Update SideLoad app" : "Install SideLoad app";
+        if (!_companionOnDevice.ContainsKey(device.Udid)) _ = CheckCompanionAsync(device);
+    }
+
+    private async Task CheckCompanionAsync(IosDevice device, bool force = false)
+    {
+        if (_busy || (!force && _companionOnDevice.ContainsKey(device.Udid)) || !_companionChecking.Add(device.Udid)) return;
+        try
+        {
+            var known = _svc.Apps.Where(a => a.DeviceUdid == device.Udid && (MobileCompanion.IsCompanion(a.OriginalBundleId) || MobileCompanion.IsCompanion(a.BundleId)))
+                                 .Select(a => a.BundleId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var apps = await DeviceService.ListUserAppsAsync(device);
+            _companionOnDevice[device.Udid] = apps.Any(a => a.BundleId.StartsWith(MobileCompanion.BundleId, StringComparison.OrdinalIgnoreCase) || known.Contains(a.BundleId));
+        }
+        catch { /* keep the guess from our records */ }
+        finally { _companionChecking.Remove(device.Udid); }
+        if (SelectedDevice?.Udid == device.Udid) UpdateCompanionButton();
     }
 
     private async void InstallCompanion_Click(object sender, RoutedEventArgs e)
@@ -336,11 +361,13 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
             ShowAccountPage();
             return;
         }
-        await RunBusyAsync($"Installing SideLoad on {device.Name}…", async (p, ct) =>
+        bool update = CompanionInstalled(device);
+        await RunBusyAsync(update ? $"Updating SideLoad on {device.Name}…" : $"Installing SideLoad on {device.Name}…", async (p, ct) =>
         {
             var ipa = await MobileCompanion.GetIpaAsync(p, ct);
             await _svc.InstallAsync(ipa, device, this, p, ct);
         });
+        await CheckCompanionAsync(device, force: true);
         UpdateCompanionButton();
     }
 
