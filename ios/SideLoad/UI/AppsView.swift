@@ -33,6 +33,13 @@ struct AppsView: View {
         .background(Palette.background.ignoresSafeArea())
         .navigationTitle("My apps")
         .refreshable { await model.refreshPCState() }
+        .task {
+            // notice plugging the iPhone into the computer (or unplugging it) while this screen is open
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                await model.probePC()
+            }
+        }
     }
 }
 
@@ -122,7 +129,7 @@ struct RefreshButton: View {
     let action: (_ viaPC: Bool) -> Void
 
     var body: some View {
-        let pc = model.pcName != nil
+        let pc = model.canRefreshViaPC
         Button { action(pc) } label: {
             HStack(spacing: 6) {
                 if pc { Image(systemName: "desktopcomputer").font(.system(size: 12, weight: .semibold)) }

@@ -113,8 +113,14 @@ public sealed class CompanionServer
         switch (req.Method, req.Path)
         {
             case ("GET", "/api/hello"):
-                await WriteJsonAsync(stream, 200, new { name = Environment.MachineName, version = "1.0" }, ct);
+            {
+                // connected: the PC sees this iPhone right now (cable or Wi-Fi sync), so it can refresh its apps
+                var udid = Q("udid");
+                bool connected = false;
+                try { connected = udid.Length > 0 && await _host.FindDeviceAsync(udid) != null; } catch { /* no device list: not connected */ }
+                await WriteJsonAsync(stream, 200, new { name = Environment.MachineName, version = "1.0", connected }, ct);
                 return;
+            }
 
             case ("GET", "/api/apps"):
             {

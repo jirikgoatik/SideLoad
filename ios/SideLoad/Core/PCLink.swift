@@ -50,29 +50,35 @@ actor PCLink {
     var isConfigured: Bool { info != nil && !(token ?? "").isEmpty }
 
     /// Finds a reachable address (tries all known ones at once). Returns the PC's name, or nil when offline.
-    func probe() async -> String? {
+    /// Whether the PC saw this iPhone (cable or Wi-Fi sync) at the last probe: only then can it refresh apps.
+    private(set) var seesDevice = false
+
+    func probe(udid: String = "") async -> String? {
         guard let info, let token, !token.isEmpty else { return nil }
         let hosts = activeHost.map { [$0] + info.hosts.filter { $0 != activeHost } } ?? info.hosts
-        return await withTaskGroup(of: (String, String)?.self) { group in
+        return await withTaskGroup(of: (String, String, Bool)?.self) { group in
             for host in hosts {
                 group.addTask {
-                    var r = URLRequest(url: URL(string: "http://\(host):\(info.port)/api/hello")!)
+                    let q = udid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    var r = URLRequest(url: URL(string: "http://\(host):\(info.port)/api/hello?udid=\(q)")!)
                     r.timeoutInterval = 2.5
                     r.setValue(token, forHTTPHeaderField: "X-SideLoad-Token")
                     guard let (data, resp) = try? await Self.session.data(for: r),
                           (resp as? HTTPURLResponse)?.statusCode == 200,
                           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-                    return (host, json["name"] as? String ?? info.name)
+                    return (host, json["name"] as? String ?? info.name, json["connected"] as? Bool ?? false)
                 }
             }
             for await result in group {
-                if let (host, name) = result {
+                if let (host, name, connected) = result {
                     group.cancelAll()
                     activeHost = host
+                    seesDevice = connected
                     return name
                 }
             }
             activeHost = nil
+            seesDevice = false
             return nil
         }
     }

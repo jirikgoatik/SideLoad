@@ -16,6 +16,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var apps: [InstalledApp] = InstalledApp.loadAll()
     @Published private(set) var isSyncing = false         // pulling/pushing apps with the PC
     @Published private(set) var pcName: String?          // nil = PC offline / not linked
+    @Published private(set) var pcSeesDevice = false     // the PC has this iPhone connected and can refresh it
+    /// Refresh goes through the computer only while it's online and has this iPhone connected.
+    var canRefreshViaPC: Bool { pcName != nil && pcSeesDevice }
     @Published private(set) var session: AppleSession?
     @Published var activity: Activity?
     @Published var twoFactorRequest: String?             // shows the code sheet
@@ -97,8 +100,14 @@ final class AppModel: ObservableObject {
     /// Finds the PC and, when it answers, brings both app lists in step:
     /// PC apps (with their .ipa) are copied here so this iPhone can refresh them alone,
     /// apps installed or refreshed here are reported to the PC, and removals go both ways.
+    /// Just checks whether the PC is online and sees this iPhone (cheap; the My apps screen repeats it).
+    func probePC() async {
+        pcName = await pc.probe(udid: udid)
+        pcSeesDevice = await pc.seesDevice
+    }
+
     func refreshPCState() async {
-        pcName = await pc.probe()
+        await probePC()
         guard pcName != nil, !udid.isEmpty, !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
