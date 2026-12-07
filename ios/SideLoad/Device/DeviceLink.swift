@@ -50,7 +50,50 @@ final class DeviceLink {
     // MARK: connection
 
     private func withServices(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
-        if Self.useRemotePairing { try withRemotePairing(body) } else { try withLockdown(body) }
+        if Self.useRemotePairing { try withRemotePairing(body); return }
+        // iOS 17+ (and required on 26.4+, which no longer opens AFC/installd through network lockdown):
+        // lockdown → CoreDeviceProxy → software tunnel → RSD, like SideStore. Older iOS: plain lockdown.
+        if #available(iOS 17.0, *) { try withCoreDeviceProxy(body) } else { try withLockdown(body) }
+    }
+
+    private func withCoreDeviceProxy(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
+        guard let data = try? Data(contentsOf: PairingStore.url) else {
+            throw UserError("Pairing file missing. Install SideLoad to this iPhone from a computer, which adds it.")
+        }
+        var pf: OpaquePointer?
+        try data.withUnsafeBytes { try check(idevice_pairing_file_from_bytes($0.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &pf)) }
+        var addr = Self.makeAddress(Self.tunnelIP, Self.lockdownPort)
+        var provider: OpaquePointer?
+        let err = withUnsafePointer(to: &addr) { p in
+            p.withMemoryRebound(to: sockaddr.self, capacity: 1) { idevice_tcp_provider_new($0, pf, "SideLoad", &provider) }
+        }
+        try check(err, hint: "Turn on LocalDevVPN and try again.")
+        defer { idevice_provider_free(provider) }
+
+        Log.write("Device: starting CoreDeviceProxy via \(Self.tunnelIP)…")
+        var proxy: OpaquePointer?
+        try check(core_device_proxy_connect(provider, &proxy), hint: "(CoreDeviceProxy)")
+        var rsdPort: UInt16 = 0
+        try check(core_device_proxy_get_server_rsd_port(proxy, &rsdPort))
+        var adapter: OpaquePointer?
+        try check(core_device_proxy_create_tcp_adapter(proxy, &adapter))   // takes over the proxy
+        defer { adapter_free(adapter) }
+
+        Log.write("Device: tunnel up, RSD on port \(rsdPort).")
+        var stream: OpaquePointer?
+        try check(adapter_connect(adapter, rsdPort, &stream), hint: "(RSD)")
+        var handshake: OpaquePointer?
+        try check(rsd_handshake_new(stream, &handshake))                     // takes over the stream
+        defer { rsd_handshake_free(handshake) }
+
+        var afc: OpaquePointer?
+        var ip: OpaquePointer?
+        try check(afc_client_connect_rsd(adapter, handshake, &afc), hint: "(AFC)")
+        defer { afc_client_free(afc) }
+        try check(installation_proxy_connect_rsd(adapter, handshake, &ip), hint: "(installer)")
+        defer { installation_proxy_client_free(ip) }
+        Log.write("Device: connected to AFC and the installer.")
+        try body(afc!, ip!)
     }
 
     private func withRemotePairing(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
