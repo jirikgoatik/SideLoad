@@ -46,6 +46,7 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
     {
         InitializeComponent();
         AddLogoAndSplash();
+        Loaded += async (_, _) => await CheckForUpdateAsync();
         _svc = new SideloadService(Settings.Load());
 
         SourceInitialized += (_, _) => Theme.ApplyBackdrop(this);
@@ -313,6 +314,34 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
     {
         UpdateInstallButton();
         UpdateCompanionButton();
+    }
+
+    // ================= updating SideLoad for Windows =================
+
+    private bool _updateAvailable;
+
+    private async Task CheckForUpdateAsync(bool manual = false)
+    {
+        UpdateStatus.Text = manual ? "Checking…" : $"{AppUpdater.VersionText}";
+        var r = await AppUpdater.CheckAsync();
+        _updateAvailable = r == true;
+        UpdateDot.Visibility = _updateAvailable ? Visibility.Visible : Visibility.Collapsed;
+        UpdateButton.Content = _updateAvailable ? "Update now" : "Check for updates";
+        UpdateButton.Style = (Style)FindResource(_updateAvailable ? typeof(Button) : "Secondary");
+        UpdateTitle.Text = _updateAvailable ? "A new version is available" : "SideLoad for Windows";
+        UpdateStatus.Text = r == null ? $"{AppUpdater.VersionText} · can't reach GitHub"
+            : _updateAvailable ? $"{AppUpdater.VersionText} · downloads, installs and restarts SideLoad"
+            : $"{AppUpdater.VersionText} · up to date";
+        if (_updateAvailable && !manual) Log.Write("A new version of SideLoad for Windows is available (Settings → Update now).");
+    }
+
+    private async void Update_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_updateAvailable) { await CheckForUpdateAsync(manual: true); return; }
+        if (_busy) return;
+        bool ok = false;
+        await RunBusyAsync("Updating SideLoad…", async (p, ct) => { await AppUpdater.DownloadAndStageAsync(p, ct); ok = true; });
+        if (ok) Application.Current.Shutdown();
     }
 
     // ================= SideLoad for iPhone (device card) =================

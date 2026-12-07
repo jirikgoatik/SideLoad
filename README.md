@@ -9,6 +9,8 @@ There are two parts: an app for Windows and an app for the iPhone.
 **[SideLoad for Windows (zip)](https://github.com/jirikgoatik/SideLoad/releases/download/windows-latest/SideLoad-Windows.zip)**. Unzip it and run `SideLoad.exe`. You need the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
 You don't need to download the iPhone app separately: the Windows app installs it.
 
+**Updates:** both apps check GitHub for a new version on their own. Windows: Settings → **Update now**. iPhone: Settings → **Update SideLoad**, no computer needed.
+
 ## Getting started
 1. Connect your iPhone to the PC with a cable and tap **Trust** on the iPhone. If Windows doesn't see the iPhone, SideLoad offers to install just Apple's driver.
 2. On the iPhone, turn on **Settings → Privacy & Security → Developer Mode** (iOS 16 and later).
