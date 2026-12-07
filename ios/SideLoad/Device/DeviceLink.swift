@@ -10,6 +10,8 @@ import IDevice
 final class DeviceLink {
     /// LocalDevVPN's Device IP (see VPN.peerIP).
     static var tunnelIP: String { VPN.peerIP }
+    static let rpFallbackPort: UInt16 = 49152
+    static let lockdownPort: UInt16 = 62078
 
     /// Called (on a background thread) when the device shows a pairing PIN; return nil to cancel.
     var askForPIN: (() -> String?)?
