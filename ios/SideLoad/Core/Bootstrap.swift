@@ -66,6 +66,11 @@ enum PairingStore {
     static func importFromDocuments() -> Bool {
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: Paths.documents, includingPropertiesForKeys: nil) else { return false }
+        var found = false
+        for u in items where u.pathExtension.lowercased() == "plist" && RPPairingStore.importFile(u) {
+            found = true                        // a RemotePairing file (e.g. iloader's *_rp.plist)
+        }
+        if found { return true }
         for u in items where ["mobiledevicepairing", "plist"].contains(u.pathExtension.lowercased()) && u.lastPathComponent != "sideload.log" {
             if let d = try? Data(contentsOf: u), let p = try? Plist.dict(d), p["HostPrivateKey"] != nil || p["DeviceCertificate"] != nil {
                 try? save(d)

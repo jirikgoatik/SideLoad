@@ -5,8 +5,8 @@ import IDevice
 /// Talks to this very iPhone's installd through LocalDevVPN: the VPN reflects packets sent to 10.7.0.1
 /// back into the device, so the phone's own services look like a paired computer is connecting.
 ///
-/// Like SideStore: classic lockdown (port 62078) with the pair record the PC put in, plus heartbeat,
-/// on every iOS version. Without a pair record (iOS 17.4+ only): RemotePairing tunnel → RSD → AFC + installation_proxy.
+/// Like SideStore: iOS 17.4+ uses a RemotePairing tunnel to port 49152 → RSD → AFC + installation_proxy
+/// (paired once on this iPhone, or with an imported *_rp.plist). Older iOS: lockdown with the PC's pair record.
 final class DeviceLink {
     /// LocalDevVPN's Device IP (see VPN.peerIP).
     static var tunnelIP: String { VPN.peerIP }
@@ -15,12 +15,6 @@ final class DeviceLink {
 
     /// Called (on a background thread) when the device shows a pairing PIN; return nil to cancel.
     var askForPIN: (() -> String?)?
-
-    private static var useRemotePairing: Bool {
-        if PairingStore.exists { return false }
-        if #available(iOS 17.4, *) { return true }
-        return false
-    }
 
     // MARK: public API
 
@@ -50,9 +44,18 @@ final class DeviceLink {
     // MARK: connection
 
     private func withServices(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
-        if Self.useRemotePairing { try withRemotePairing(body); return }
-        // iOS 17+ (and required on 26.4+, which no longer opens AFC/installd through network lockdown):
-        // lockdown → CoreDeviceProxy → software tunnel → RSD, like SideStore. Older iOS: plain lockdown.
+        // iOS 17.4+: RemotePairing tunnel on port 49152 (SideStore's way; 26.4+ refuses network lockdown
+        // services). If the tunnel can't even be set up, fall back to lockdown → CoreDeviceProxy → RSD.
+        if #available(iOS 17.4, *) {
+            var reached = false
+            do {
+                try withRemotePairing { afc, ip in reached = true; try body(afc, ip) }
+            } catch where !reached && PairingStore.exists {
+                Log.write("Device: RemotePairing failed (\(error.localizedDescription)); trying CoreDeviceProxy.")
+                try withCoreDeviceProxy(body)
+            }
+            return
+        }
         if #available(iOS 17.0, *) { try withCoreDeviceProxy(body) } else { try withLockdown(body) }
     }
 
@@ -106,7 +109,8 @@ final class DeviceLink {
         }
         defer { rp_pairing_file_free(pairing) }
 
-        let port = RemotePairingPort.discover() ?? Self.rpFallbackPort
+        let port = Self.rpFallbackPort          // remotepairingd listens on 49152 (Bonjour doesn't cross the tunnel)
+        Log.write("Device: RemotePairing via \(Self.tunnelIP):\(port)\(RPPairingStore.load() == nil ? ", pairing first (the iPhone shows a code)" : "")…")
         var addr = Self.makeAddress(Self.tunnelIP, port)
         var adapter: OpaquePointer?
         var handshake: OpaquePointer?
@@ -124,6 +128,7 @@ final class DeviceLink {
         }
         try check(err, hint: "Turn on LocalDevVPN and try again.")
         defer { rsd_handshake_free(handshake); adapter_free(adapter) }
+        Log.write("Device: RemotePairing tunnel up.")
 
         // the pairing file may have been created or updated by pair-setup: keep it
         var out: UnsafeMutablePointer<UInt8>?
@@ -266,6 +271,18 @@ enum RPPairingStore {
     static func load() -> Data? { try? Data(contentsOf: url) }
     static func save(_ d: Data) { try? d.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     static func reset() { try? FileManager.default.removeItem(at: url) }
+
+    /// Takes a RemotePairing file the user dropped in (iloader / SideStore make `*_rp.plist`).
+    static func importFile(_ u: URL) -> Bool {
+        guard let d = try? Data(contentsOf: u), !d.isEmpty else { return false }
+        var pf: OpaquePointer?
+        let err = d.withUnsafeBytes { rp_pairing_file_from_bytes($0.bindMemory(to: UInt8.self).baseAddress, UInt(d.count), &pf) }
+        if let err { idevice_error_free(err); return false }
+        rp_pairing_file_free(pf)
+        save(d)
+        try? FileManager.default.removeItem(at: u)
+        return true
+    }
 }
 
 /// The RemotePairing service advertises its port over Bonjour (_remotepairing._tcp) on the tunnel.
