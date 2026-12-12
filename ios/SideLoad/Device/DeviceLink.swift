@@ -13,6 +13,9 @@ final class DeviceLink {
     static let rpFallbackPort: UInt16 = 49152
     static let lockdownPort: UInt16 = 62078
 
+    /// The UDID the device itself reported on the last RemotePairing connection (nil = unknown).
+    private(set) static var connectedUDID: String?
+
     /// Called (on a background thread) when the device shows a pairing PIN; return nil to cancel.
     var askForPIN: (() -> String?)?
 
@@ -119,6 +122,21 @@ final class DeviceLink {
         }
     }
 
+    /// Asks lockdown (through the tunnel) for this device's real UDID.
+    private func readUDID(adapter: OpaquePointer?, handshake: OpaquePointer?) -> String? {
+        var ld: OpaquePointer?
+        if let e = lockdownd_connect_rsd(adapter, handshake, &ld) { Log.write("Device: can't read UDID: \(describe(e))"); return nil }
+        defer { lockdownd_client_free(ld) }
+        var node: plist_t?
+        if let e = lockdownd_get_value(ld, "UniqueDeviceID", nil, &node) { Log.write("Device: can't read UDID: \(describe(e))"); return nil }
+        defer { plist_free(node) }
+        var s: UnsafeMutablePointer<CChar>?
+        plist_get_string_val(node, &s)
+        guard let s else { return nil }
+        defer { plist_mem_free(s) }
+        return String(cString: s)
+    }
+
     private func loadPairRecord() -> OpaquePointer? {
         guard let data = try? Data(contentsOf: PairingStore.url) else { return nil }
         var pf: OpaquePointer?
@@ -212,6 +230,7 @@ final class DeviceLink {
         try check(err, hint: "Turn on LocalDevVPN and try again.")
         defer { rsd_handshake_free(handshake); adapter_free(adapter) }
         Log.write("Device: RemotePairing tunnel up.")
+        Self.connectedUDID = readUDID(adapter: adapter, handshake: handshake) ?? Self.connectedUDID
 
         // the pairing file may have been created or updated by pair-setup: keep it
         var out: UnsafeMutablePointer<UInt8>?

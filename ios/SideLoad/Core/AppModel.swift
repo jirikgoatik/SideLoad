@@ -331,6 +331,23 @@ final class AppModel: ObservableObject {
 
     private func installCore(ipa source: URL, progress: @escaping (Double, String) -> Void,
                              existing: InstalledApp? = nil, keepBundleId: String? = nil) async throws {
+        do {
+            try await installCoreOnce(ipa: source, progress: progress, existing: existing, keepBundleId: keepBundleId)
+        } catch {
+            // "A valid provisioning profile for this executable was not found": the profile was made for
+            // another UDID (e.g. SideLoad was set up from a different iPhone/iPad). Use the UDID the device
+            // reported over the tunnel and try once more with a new profile.
+            let text = "\(error.localizedDescription) \(error)"
+            guard text.contains("0xe8008015") || text.contains("valid provisioning profile"),
+                  let real = DeviceLink.connectedUDID, real.caseInsensitiveCompare(udid) != .orderedSame else { throw error }
+            Log.write("This device's UDID is \(real), not \(udid). Fixing it and trying again…")
+            Keychain.setString(real, for: "device.udid")
+            try await installCoreOnce(ipa: source, progress: progress, existing: existing, keepBundleId: keepBundleId)
+        }
+    }
+
+    private func installCoreOnce(ipa source: URL, progress: @escaping (Double, String) -> Void,
+                                 existing: InstalledApp?, keepBundleId: String?) async throws {
         progress(0.03, "Reading .ipa…")
         let (info, icon) = try IPA.read(source)
         guard !udid.isEmpty else { throw UserError("This iPhone's UDID is unknown. Install SideLoad from a computer once.") }
@@ -370,6 +387,9 @@ final class AppModel: ObservableObject {
         }
         let profileData = try await api.downloadProfile(team: team, appIdId: appId!.id)
         let profile = try ProvisioningProfile(profileData)
+        if !profile.devices.isEmpty && !profile.devices.contains(where: { $0.caseInsensitiveCompare(udid) == .orderedSame }) {
+            throw UserError("Apple's profile doesn't include this device (\(udid)). Try again in a minute; if it keeps failing, install SideLoad on this device from the computer once.")
+        }
 
         progress(0.32, "Signing…")
         let work = Paths.temp.appendingPathComponent("sign-\(UUID().uuidString)")
