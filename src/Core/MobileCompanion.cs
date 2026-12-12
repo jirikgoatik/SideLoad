@@ -121,12 +121,14 @@ public static class MobileCompanion
         http.DefaultRequestHeaders.UserAgent.ParseAdd("SideLoad/1.0");
 
         string? latest = null;   // "sha256:<hex>" of the release asset
+        bool online = false;
         try
         {
             progress?.Report((1, "Checking for a newer SideLoad for iPhone…"));
             using var meta = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             using var link = CancellationTokenSource.CreateLinkedTokenSource(ct, meta.Token);
             using var doc = System.Text.Json.JsonDocument.Parse(await http.GetStringAsync(ReleaseApi, link.Token));
+            online = true;
             foreach (var asset in doc.RootElement.GetProperty("assets").EnumerateArray())
                 if (asset.GetProperty("name").GetString() == "SideLoad-iOS.ipa" && asset.TryGetProperty("digest", out var d))
                     latest = d.GetString();
@@ -136,7 +138,9 @@ public static class MobileCompanion
             Log.Write($"Can't check GitHub for SideLoad for iPhone ({ex.Message}); using the copy here.");
         }
 
-        if (latest == null) return BundledIpa ?? (File.Exists(cached) ? cached : await DownloadAsync(http, cached, progress, ct));
+        // always the newest build from GitHub; the copy shipped with this app is only for when GitHub can't be reached
+        if (!online) return BundledIpa ?? (File.Exists(cached) ? cached : await DownloadAsync(http, cached, progress, ct));
+        if (latest == null) return await DownloadAsync(http, cached, progress, ct);
         if (BundledIpa is { } bundled && Sha(bundled) == latest) return bundled;
         if (File.Exists(cached) && Sha(cached) == latest) return cached;
 
