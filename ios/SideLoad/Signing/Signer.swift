@@ -24,6 +24,13 @@ enum Signer {
             for d in ["Watch", "com.apple.WatchPlaceholder"] { try? fm.removeItem(at: job.app.appendingPathComponent(d)) }
         }
         if let newId = job.bundleId { try rewriteBundleIds(app: job.app, to: newId) }
+        // the main app's bundle ID must be exactly the profile's App ID, or installd rejects it (0xe8008015)
+        if let want = job.bundleId {
+            let info = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: job.app.appendingPathComponent("Info.plist")), format: nil)) as? [String: Any]
+            let have = info?["CFBundleIdentifier"] as? String ?? "?"
+            guard have == want else { throw UserError("Signing problem: the app's bundle ID is \(have), expected \(want).") }
+            Log.write("Signing \(have).")
+        }
 
         let profileURL = job.app.deletingLastPathComponent().appendingPathComponent("sign.mobileprovision")
         try job.profile.write(to: profileURL)
@@ -45,12 +52,15 @@ enum Signer {
         info["CFBundleIdentifier"] = newId
         try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0).write(to: infoURL)
 
+        // compare real paths: the enumerator may report /private/var/… for /var/…, and handling the main
+        // Info.plist twice would turn "app.TEAM" into "app.TEAM.TEAM"
+        let mainPath = infoURL.resolvingSymlinksInPath().standardizedFileURL.path
         let e = FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil)
         while let url = e?.nextObject() as? URL {
-            guard url.lastPathComponent == "Info.plist", url != infoURL,
+            guard url.lastPathComponent == "Info.plist", url.resolvingSymlinksInPath().standardizedFileURL.path != mainPath,
                   var d = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil)) as? [String: Any] else { continue }
             var changed = false
-            if let id = d["CFBundleIdentifier"] as? String, id.hasPrefix(oldId) {
+            if let id = d["CFBundleIdentifier"] as? String, id.hasPrefix(oldId + "."), !id.hasPrefix(newId + "."), id != newId {
                 d["CFBundleIdentifier"] = newId + id.dropFirst(oldId.count); changed = true
             }
             if let wk = d["WKCompanionAppBundleIdentifier"] as? String, wk == oldId { d["WKCompanionAppBundleIdentifier"] = newId; changed = true }
