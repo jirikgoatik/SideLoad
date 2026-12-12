@@ -35,7 +35,7 @@ public static class Ipa
     }
 }
 
-public sealed record ProfileInfo(string Name, string TeamId, string AppIdentifier, DateTime ExpiresUtc, List<string> Devices, bool IsWildcard)
+public sealed record ProfileInfo(string Name, string TeamId, string AppIdentifier, DateTime ExpiresUtc, List<string> Devices, bool IsWildcard, List<byte[]>? Certificates = null)
 {
     /// <summary>Bundle ID the profile is for, without the team prefix ("*" for wildcard).</summary>
     public string BundleId => AppIdentifier.Contains('.') ? AppIdentifier[(AppIdentifier.IndexOf('.') + 1)..] : AppIdentifier;
@@ -58,7 +58,8 @@ public static class ProvisioningProfile
             appId,
             plist.Date("ExpirationDate") ?? DateTime.UtcNow.AddDays(7),
             devices,
-            appId.EndsWith("*"));
+            appId.EndsWith("*"),
+            plist.Arr("DeveloperCertificates")?.OfType<byte[]>().ToList());
     }
 }
 

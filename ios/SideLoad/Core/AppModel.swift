@@ -385,10 +385,18 @@ final class AppModel: ObservableObject {
                 throw UserError("Can't create App ID: \(e.text). A free Apple ID allows 10 App IDs per 7 days.")
             }
         }
-        let profileData = try await api.downloadProfile(team: team, appIdId: appId!.id)
-        let profile = try ProvisioningProfile(profileData)
-        if !profile.devices.isEmpty && !profile.devices.contains(where: { $0.caseInsensitiveCompare(udid) == .orderedSame }) {
-            throw UserError("Apple's profile doesn't include this device (\(udid)). Try again in a minute; if it keeps failing, install SideLoad on this device from the computer once.")
+        let certDER = settings.certificate?.certDER
+        var (profileData, profileId) = try await api.downloadProfileWithId(team: team, appIdId: appId!.id)
+        var profile = try ProvisioningProfile(profileData)
+        if !profile.fits(udid: udid, certDER: certDER), let profileId {
+            // e.g. the App ID was made from another iPhone/iPad: its profile lacks this device or certificate
+            Log.write("The profile for \(bundleId) was made for another device or certificate; asking Apple for a new one.")
+            try? await api.deleteProfile(team: team, id: profileId)
+            (profileData, _) = try await api.downloadProfileWithId(team: team, appIdId: appId!.id)
+            profile = try ProvisioningProfile(profileData)
+        }
+        if !profile.fits(udid: udid, certDER: certDER) {
+            throw UserError("Apple's profile doesn't include this device (\(udid)) or the signing certificate. Try again in a minute.")
         }
 
         progress(0.32, "Signing…")

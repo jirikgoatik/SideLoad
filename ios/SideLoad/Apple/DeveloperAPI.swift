@@ -71,9 +71,18 @@ final class DeveloperAPI {
     }
 
     func downloadProfile(team: String, appIdId: String) async throws -> Data {
+        try await downloadProfileWithId(team: team, appIdId: appIdId).data
+    }
+
+    func downloadProfileWithId(team: String, appIdId: String) async throws -> (data: Data, id: String?) {
         let r = try await send("ios/downloadTeamProvisioningProfile.action", team: team, ["appIdId": appIdId])
-        guard let p = r.dict("provisioningProfile")?.data("encodedProfile") else { throw UserError("Apple didn't return a provisioning profile.") }
-        return p
+        guard let pp = r.dict("provisioningProfile"), let p = pp.data("encodedProfile") else { throw UserError("Apple didn't return a provisioning profile.") }
+        return (p, pp.str("provisioningProfileId"))
+    }
+
+    /// Deleting the team profile makes Apple build a fresh one (current devices and certificates) on the next download.
+    func deleteProfile(team: String, id: String) async throws {
+        _ = try await send("ios/deleteProvisioningProfile.action", team: team, ["provisioningProfileId": id])
     }
 
     private func send(_ action: String, team: String?, _ params: PlistDict = [:]) async throws -> PlistDict {

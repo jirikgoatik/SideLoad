@@ -90,12 +90,20 @@ public sealed class DeveloperApi
         return new AppId(a.Str("appIdId") ?? "", a.Str("identifier") ?? identifier, a.Str("name") ?? name);
     }
 
-    public async Task<byte[]> DownloadProfileAsync(string teamId, string appIdId, CancellationToken ct = default)
+    public async Task<byte[]> DownloadProfileAsync(string teamId, string appIdId, CancellationToken ct = default) =>
+        (await DownloadProfileWithIdAsync(teamId, appIdId, ct)).data;
+
+    public async Task<(byte[] data, string? id)> DownloadProfileWithIdAsync(string teamId, string appIdId, CancellationToken ct = default)
     {
         var r = await SendAsync("ios/downloadTeamProvisioningProfile.action", teamId, new() { ["appIdId"] = appIdId }, ct);
-        return r.Dict("provisioningProfile")?.Data("encodedProfile")
-               ?? throw new UserException("Apple didn't return a provisioning profile.");
+        var pp = r.Dict("provisioningProfile");
+        var data = pp?.Data("encodedProfile") ?? throw new UserException("Apple didn't return a provisioning profile.");
+        return (data, pp!.Str("provisioningProfileId"));
     }
+
+    /// <summary>Deleting the team profile makes Apple build a fresh one (current devices and certificates) on the next download.</summary>
+    public Task DeleteProfileAsync(string teamId, string profileId, CancellationToken ct = default) =>
+        SendAsync("ios/deleteProvisioningProfile.action", teamId, new() { ["provisioningProfileId"] = profileId }, ct);
 
     private async Task<Dictionary<string, object>> SendAsync(string action, string? teamId, Dictionary<string, object>? parameters, CancellationToken ct)
     {

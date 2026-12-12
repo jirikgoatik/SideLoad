@@ -100,7 +100,15 @@ struct ProvisioningProfile {
     let bundleId: String
     let expires: Date
     let devices: [String]
+    let certificates: [Data]
     let isWildcard: Bool
+
+    /// Made for this device and this signing certificate? (An old profile from another device can lack either.)
+    func fits(udid: String, certDER: Data?) -> Bool {
+        let deviceOK = devices.isEmpty || devices.contains { $0.caseInsensitiveCompare(udid) == .orderedSame }
+        let certOK = certDER == nil || certificates.isEmpty || certificates.contains(certDER!)
+        return deviceOK && certOK
+    }
 
     init(_ data: Data) throws {
         guard let start = data.range(of: "<?xml".utf8Data), let end = data.range(of: "</plist>".utf8Data) else {
@@ -114,5 +122,6 @@ struct ProvisioningProfile {
         isWildcard = bundleId.hasSuffix("*")
         expires = plist["ExpirationDate"] as? Date ?? .distantPast
         devices = plist.arr("ProvisionedDevices")?.compactMap { $0 as? String } ?? []
+        certificates = plist.arr("DeveloperCertificates")?.compactMap { $0 as? Data } ?? []
     }
 }

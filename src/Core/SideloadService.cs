@@ -157,8 +157,18 @@ public sealed class SideloadService
                         throw new UserException($"Can't create App ID: {ex.Text}. A free Apple ID allows 10 App IDs per 7 days.", ex);
                     }
                 }
-                var profile = await api.DownloadProfileAsync(teamId, appId.Id, ct);
+                var (profile, profileId) = await api.DownloadProfileWithIdAsync(teamId, appId.Id, ct);
                 var profileInfo = ProvisioningProfile.Parse(profile);
+                if (!Fits(profileInfo, device.Udid, certDer) && profileId != null)
+                {
+                    // e.g. the App ID was made for another device: its profile lacks this device or certificate
+                    Log.Write($"The profile for {bundleId} was made for another device or certificate; asking Apple for a new one.");
+                    try { await api.DeleteProfileAsync(teamId, profileId, ct); } catch (Exception ex) { Log.Write($"Can't delete the old profile: {ex.Message}"); }
+                    profile = await api.DownloadProfileAsync(teamId, appId.Id, ct);
+                    profileInfo = ProvisioningProfile.Parse(profile);
+                }
+                if (!Fits(profileInfo, device.Udid, certDer))
+                    throw new UserException($"Apple's profile doesn't include {device.Name} or the signing certificate. Try again in a minute.");
 
                 if (companion)
                 {
@@ -442,6 +452,11 @@ public sealed class SideloadService
     private static bool SameSerial(string a, string b) =>
         a.Length > 0 && b.Length > 0 &&
         string.Equals(a.TrimStart('0'), b.TrimStart('0'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Made for this device and this signing certificate?</summary>
+    private static bool Fits(ProfileInfo p, string udid, byte[] certDer) =>
+        (p.Devices.Count == 0 || p.Devices.Any(d => string.Equals(d, udid, StringComparison.OrdinalIgnoreCase)))
+        && (p.Certificates is not { Count: > 0 } || p.Certificates.Any(c => c.AsSpan().SequenceEqual(certDer)));
 
     private static string AppIdName(string name)
     {
