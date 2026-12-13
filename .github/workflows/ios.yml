@@ -43,6 +43,21 @@ jobs:
           find Vendor/IDevice.xcframework -maxdepth 3 | head -40
           find Vendor/IDevice.xcframework -name "module.modulemap" -exec cat {} \;
 
+      - name: Zsign (patched)
+        env:
+          ZSIGN_REV: c4ba9da4283031c07efa03bce42c4b8602d22e73
+        run: |
+          rm -rf Vendor/Zsign-Package
+          git clone -q https://github.com/khcrysalis/Zsign-Package Vendor/Zsign-Package
+          git -C Vendor/Zsign-Package checkout -q "$ZSIGN_REV"
+          # In this revision removeProvision=true writes embedded.mobileprovision (bundle.cpp SignFolder) and then
+          # GenerateCodeResources deletes it again (upstream -R flag), so the app never gets its profile and iOS
+          # rejects it with 0xe8008015. Keep the profile when the caller asks to embed it.
+          F=Vendor/Zsign-Package/src/bundle.cpp
+          sed -i '' 's/if (m_bRemoveProvision /if (!m_bRemoveProvision /' "$F"
+          grep -n 'strKey == "embedded.mobileprovision"' "$F"
+          grep -q '!m_bRemoveProvision && strKey == "embedded.mobileprovision"' "$F"
+
       - name: Generate project
         run: xcodegen generate
 

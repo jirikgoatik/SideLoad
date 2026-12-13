@@ -12,9 +12,9 @@ packages:
   ZIPFoundation:
     url: https://github.com/weichsel/ZIPFoundation
     from: "0.9.19"
+  # khcrysalis/Zsign-Package, cloned and patched by CI (see .github/workflows/ios.yml)
   Zsign:
-    url: https://github.com/khcrysalis/Zsign-Package
-    branch: package
+    path: Vendor/Zsign-Package
   OpenSSL:
     url: https://github.com/krzyzanowskim/OpenSSL
     from: "3.3.3001"

@@ -50,22 +50,20 @@ enum Signer {
                             removeProvision: true,
                             completion: { success in Log.write(success ? "zsign: signed." : "zsign: signing failed.") })
         guard ok else { throw UserError("Signing failed (zsign). Check the certificate in Settings → Log.") }
-        verify(job)
+        if let problem = verify(job) { throw UserError("Signing problem: \(problem). Please send the log.") }
     }
 
     /// Checks what zsign produced: the profile inside the app, the App ID in the executable's entitlements
     /// and the certificate in its signature. installd rejects any mismatch with 0xe8008015.
-    private static func verify(_ job: SignJob) {
+    @discardableResult
+    private static func verify(_ job: SignJob) -> String? {
         var problems: [String] = []
         let embedded = try? Data(contentsOf: job.app.appendingPathComponent("embedded.mobileprovision"))
-        if embedded == nil {
-            // safety net: put the profile in ourselves (it's covered by CodeResources only as an omitted file)
-            try? job.profile.write(to: job.app.appendingPathComponent("embedded.mobileprovision"))
-            problems.append("zsign left out embedded.mobileprovision (added it)")
-        } else if embedded != job.profile { problems.append("embedded.mobileprovision is not the new profile") }
+        if embedded == nil { problems.append("no embedded.mobileprovision") }
+        else if embedded != job.profile { problems.append("embedded.mobileprovision is not the new profile") }
 
         let info = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: job.app.appendingPathComponent("Info.plist")), format: nil)) as? [String: Any]
-        guard let exe = info?["CFBundleExecutable"] as? String else { Log.write("Signature check: Info.plist has no CFBundleExecutable."); return }
+        guard let exe = info?["CFBundleExecutable"] as? String else { Log.write("Signature check: Info.plist has no CFBundleExecutable."); return nil }
         // nested bundles left in the app (each needs its own valid signature)
         let fm = FileManager.default
         var nested: [String] = []
@@ -85,10 +83,11 @@ enum Signer {
         if !sig.extraEntitlements.isEmpty { Log.write("Signature: entitlements \(sig.extraEntitlements.sorted().joined(separator: ", ")).") }
         if problems.isEmpty {
             Log.write("Signature check OK (\(sig.slices) slice\(sig.slices == 1 ? "" : "s"), profile, App ID, certificate).")
-        } else {
-            // log only: a wrong guess here must never block an install that would work
-            Log.write("Signature check: " + problems.joined(separator: "; ") + ".")
+            return nil
         }
+        Log.write("Signature check: " + problems.joined(separator: "; ") + ".")
+        // a missing profile always fails on the device, so stop here; other findings are only logged
+        return embedded == nil ? "the signed app has no provisioning profile" : nil
     }
 
     /// Main app gets `newId`; nested bundles keep their suffix ("old.widget" → "new.widget").
