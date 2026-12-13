@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace SideLoad.Core;
 
-public sealed record IpaInfo(string Name, string BundleId, string Version, string? MinimumOs, string AppFolder, byte[]? IconPng);
+public sealed record IpaInfo(string Name, string BundleId, string Version, string? MinimumOs, string AppFolder, byte[]? IconPng, string? Executable = null);
 
 public static class Ipa
 {
@@ -31,7 +31,83 @@ public static class Ipa
         var name = info.Str("CFBundleDisplayName") ?? info.Str("CFBundleName") ?? Path.GetFileNameWithoutExtension(path);
         var bundleId = info.Str("CFBundleIdentifier") ?? throw new UserException("Info.plist has no CFBundleIdentifier.");
         var version = info.Str("CFBundleShortVersionString") ?? info.Str("CFBundleVersion") ?? "";
-        return new IpaInfo(name, bundleId, version, info.Str("MinimumOSVersion"), appFolder, null);
+        return new IpaInfo(name, bundleId, version, info.Str("MinimumOSVersion"), appFolder, null, info.Str("CFBundleExecutable"));
+    }
+
+    /// <summary>
+    /// True when the app's executable still has App Store encryption (FairPlay). Such an .ipa can be re-signed,
+    /// but iOS refuses it ("A valid provisioning profile for this executable was not found").
+    /// </summary>
+    public static bool IsEncrypted(string ipaPath, IpaInfo info)
+    {
+        if (string.IsNullOrEmpty(info.Executable)) return false;
+        using var zip = ZipFile.OpenRead(ipaPath);
+        var entry = zip.GetEntry(info.AppFolder + info.Executable);
+        if (entry == null) return false;
+        var tmp = Path.Combine(AppPaths.Temp, "exe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            entry.ExtractToFile(tmp, true);
+            using var fs = File.OpenRead(tmp);
+            return MachO.IsEncrypted(fs);
+        }
+        catch { return false; }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
+}
+
+public static class MachO
+{
+    public static bool IsEncrypted(Stream s)
+    {
+        byte[]? Read(long off, int n)
+        {
+            if (off < 0 || off + n > s.Length) return null;
+            s.Position = off;
+            var b = new byte[n];
+            s.ReadExactly(b);
+            return b;
+        }
+        bool Slice(long baseOff)
+        {
+            var h = Read(baseOff, 28);
+            if (h == null) return false;
+            uint magic = BitConverter.ToUInt32(h, 0);
+            if (magic != 0xFEEDFACF && magic != 0xFEEDFACE) return false;
+            long hdr = magic == 0xFEEDFACF ? 32 : 28;
+            int ncmds = (int)BitConverter.ToUInt32(h, 16), size = (int)BitConverter.ToUInt32(h, 20);
+            if (size <= 0 || size > 8_000_000) return false;
+            var c = Read(baseOff + hdr, size);
+            if (c == null) return false;
+            int p = 0;
+            for (int i = 0; i < ncmds && p + 8 <= c.Length; i++)
+            {
+                uint cmd = BitConverter.ToUInt32(c, p); int cs = (int)BitConverter.ToUInt32(c, p + 4);
+                if ((cmd == 0x21 || cmd == 0x2C) && p + 20 <= c.Length && BitConverter.ToUInt32(c, p + 16) != 0) return true;
+                if (cs <= 0) break;
+                p += cs;
+            }
+            return false;
+        }
+        var head = Read(0, 8);
+        if (head == null) return false;
+        uint fat = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head);
+        if (fat is 0xCAFEBABE or 0xCAFEBABF)
+        {
+            int n = (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(4));
+            bool is64 = fat == 0xCAFEBABF; int entry = is64 ? 32 : 20;
+            if (n <= 0 || n >= 32) return false;
+            var archs = Read(8, n * entry);
+            if (archs == null) return false;
+            for (int i = 0; i < n; i++)
+            {
+                long off = is64 ? (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(archs.AsSpan(i * entry + 8))
+                                : System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(archs.AsSpan(i * entry + 8));
+                if (Slice(off)) return true;
+            }
+            return false;
+        }
+        return Slice(0);
     }
 }
 

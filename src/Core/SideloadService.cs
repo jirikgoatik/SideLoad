@@ -107,6 +107,8 @@ public sealed class SideloadService
         progress?.Report((2, "Reading .ipa…"));
         var info = Ipa.Read(ipaPath);
         Log.Write($"Installing {info.Name} {info.Version} ({info.BundleId}) to {device.Name}.");
+        if (Ipa.IsEncrypted(ipaPath, info))
+            throw new UserException($"{info.Name}: this .ipa is encrypted (taken straight from the App Store), so iOS won't run it re-signed. Use a decrypted .ipa.");
 
         // keep an unsigned copy for later refreshes
         var stored = Path.Combine(AppPaths.Ipas, SafeFile(info.BundleId) + ".ipa");

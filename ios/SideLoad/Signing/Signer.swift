@@ -17,6 +17,10 @@ struct SignJob {
 enum Signer {
     static func sign(_ job: SignJob) throws {
         let fm = FileManager.default
+        if let info = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: job.app.appendingPathComponent("Info.plist")), format: nil)) as? [String: Any],
+           let exe = info["CFBundleExecutable"] as? String, MachO.isEncrypted(job.app.appendingPathComponent(exe)) {
+            throw UserError("This .ipa is encrypted (taken straight from the App Store), so iOS won't run it re-signed. Use a decrypted .ipa.")
+        }
         if job.removeExtensions {
             for d in ["PlugIns", "Extensions"] { try? fm.removeItem(at: job.app.appendingPathComponent(d)) }
         }
