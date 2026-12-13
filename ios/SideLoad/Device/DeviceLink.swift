@@ -122,7 +122,7 @@ final class DeviceLink {
     // MARK: connection
 
     typealias MisagentConnect = () throws -> OpaquePointer
-    typealias Body = (OpaquePointer, OpaquePointer, MisagentConnect) throws -> Void
+    typealias Body = (OpaquePointer, OpaquePointer, @escaping MisagentConnect) throws -> Void
 
     private func withServices(_ body: Body) throws {
         guard #available(iOS 17.4, *) else {
