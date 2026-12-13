@@ -10,6 +10,8 @@ struct SignJob {
     var bundleId: String?
     var removeExtensions: Bool
     var removeWatch: Bool
+    var certDER: Data? = nil     // for checking the result
+    var teamId: String? = nil
 }
 
 /// Signs an unpacked app on the iPhone with zsign (same tool the PC uses), after adjusting the bundle
@@ -45,6 +47,41 @@ enum Signer {
                             p12Path: job.p12.path, p12Password: job.p12Password,
                             completion: { success in Log.write(success ? "zsign: signed." : "zsign: signing failed.") })
         guard ok else { throw UserError("Signing failed (zsign). Check the certificate in Settings → Log.") }
+        verify(job)
+    }
+
+    /// Checks what zsign produced: the profile inside the app, the App ID in the executable's entitlements
+    /// and the certificate in its signature. installd rejects any mismatch with 0xe8008015.
+    private static func verify(_ job: SignJob) {
+        var problems: [String] = []
+        let embedded = try? Data(contentsOf: job.app.appendingPathComponent("embedded.mobileprovision"))
+        if embedded != job.profile { problems.append(embedded == nil ? "no embedded.mobileprovision" : "embedded.mobileprovision is not the new profile") }
+
+        let info = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: job.app.appendingPathComponent("Info.plist")), format: nil)) as? [String: Any]
+        guard let exe = info?["CFBundleExecutable"] as? String else { Log.write("Signature check: Info.plist has no CFBundleExecutable."); return }
+        // nested bundles left in the app (each needs its own valid signature)
+        let fm = FileManager.default
+        var nested: [String] = []
+        for dir in ["PlugIns", "Extensions", "Watch", "AppClips", "Frameworks"] {
+            let items = (try? fm.contentsOfDirectory(atPath: job.app.appendingPathComponent(dir).path)) ?? []
+            if !items.isEmpty { nested.append("\(dir): \(items.count)") }
+        }
+        if !nested.isEmpty { Log.write("Bundle contains " + nested.joined(separator: ", ") + ".") }
+        let sig = MachO.signature(job.app.appendingPathComponent(exe), cert: job.certDER)
+        if sig.slices == 0 { problems.append("the executable has no code signature") }
+        if let team = job.teamId, let id = job.bundleId {
+            let want = "\(team).\(id)"
+            if sig.appIds.isEmpty { problems.append("no entitlements in the signature") }
+            else if sig.appIds.contains(where: { $0 != want }) { problems.append("signature's App ID is \(sig.appIds.joined(separator: ", ")), expected \(want)") }
+        }
+        if job.certDER != nil, sig.slices > 0, sig.certMatches < sig.slices { problems.append("the executable isn't signed with this certificate (\(sig.certMatches)/\(sig.slices) slices)") }
+        if !sig.extraEntitlements.isEmpty { Log.write("Signature: entitlements \(sig.extraEntitlements.sorted().joined(separator: ", ")).") }
+        if problems.isEmpty {
+            Log.write("Signature check OK (\(sig.slices) slice\(sig.slices == 1 ? "" : "s"), profile, App ID, certificate).")
+        } else {
+            // log only: a wrong guess here must never block an install that would work
+            Log.write("Signature check: " + problems.joined(separator: "; ") + ".")
+        }
     }
 
     /// Main app gets `newId`; nested bundles keep their suffix ("old.widget" → "new.widget").

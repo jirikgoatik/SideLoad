@@ -43,6 +43,69 @@ enum MachO {
     }
 }
 
+extension MachO {
+    struct Signature {
+        var slices = 0                       // slices with a code signature
+        var appIds: [String] = []            // application-identifier per slice
+        var certMatches = 0                  // slices whose CMS signature contains the given certificate
+        var extraEntitlements: Set<String> = []
+    }
+
+    /// Reads LC_CODE_SIGNATURE of every slice: entitlements blob (0xfade7171) and CMS blob (0xfade0b01).
+    static func signature(_ url: URL, cert: Data?) -> Signature {
+        var out = Signature()
+        guard let all = try? Data(contentsOf: url, options: .alwaysMapped), all.count >= 8 else { return out }
+        func slice(_ base: Int) {
+            guard base + 28 <= all.count else { return }
+            let magic = all.u32le(base)
+            guard magic == 0xFEEDFACF || magic == 0xFEEDFACE else { return }
+            let hdr = magic == 0xFEEDFACF ? 32 : 28
+            let ncmds = Int(all.u32le(base + 16))
+            var p = base + hdr
+            for _ in 0..<ncmds {
+                guard p + 16 <= all.count else { return }
+                let cmd = all.u32le(p), size = Int(all.u32le(p + 4))
+                if cmd == 0x1D {                                   // LC_CODE_SIGNATURE
+                    let off = base + Int(all.u32le(p + 8)), len = Int(all.u32le(p + 12))
+                    guard off + 12 <= all.count, off + len <= all.count, all.u32be(off) == 0xFADE0CC0 else { return }
+                    out.slices += 1
+                    let count = Int(all.u32be(off + 8))
+                    for i in 0..<count {
+                        let e = off + 12 + i * 8
+                        guard e + 8 <= all.count else { break }
+                        let blob = off + Int(all.u32be(e + 4))
+                        guard blob + 8 <= all.count else { continue }
+                        let bmagic = all.u32be(blob), blen = Int(all.u32be(blob + 4))
+                        guard blen >= 8, blob + blen <= all.count else { continue }
+                        let body = all.subdata(in: (blob + 8)..<(blob + blen))
+                        if bmagic == 0xFADE7171,
+                           let ent = (try? PropertyListSerialization.propertyList(from: body, format: nil)) as? [String: Any] {
+                            if let id = ent["application-identifier"] as? String { out.appIds.append(id) }
+                            out.extraEntitlements.formUnion(ent.keys)
+                        }
+                        if bmagic == 0xFADE0B01, let cert, body.range(of: cert) != nil { out.certMatches += 1 }
+                    }
+                    return
+                }
+                guard size > 0 else { return }
+                p += size
+            }
+        }
+        let fat = all.u32be(0)
+        if fat == 0xCAFEBABE || fat == 0xCAFEBABF {
+            let n = Int(all.u32be(4)), is64 = fat == 0xCAFEBABF, entry = is64 ? 32 : 20
+            for i in 0..<min(n, 32) {
+                let e = 8 + i * entry
+                guard e + entry <= all.count else { break }
+                slice(is64 ? Int(all.u64be(e + 8)) : Int(all.u32be(e + 8)))
+            }
+        } else {
+            slice(0)
+        }
+        return out
+    }
+}
+
 private extension Data {
     func u32le(_ i: Int) -> UInt32 { withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: UInt32.self) }.littleEndian }
     func u32be(_ i: Int) -> UInt32 { withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i, as: UInt32.self) }.bigEndian }

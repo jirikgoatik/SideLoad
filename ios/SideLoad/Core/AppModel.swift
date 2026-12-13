@@ -404,10 +404,12 @@ final class AppModel: ObservableObject {
         defer { try? FileManager.default.removeItem(at: work) }
         let signed = work.appendingPathComponent("signed.ipa")
         let opts = settings
+        let signingCert = settings.certificate?.certDER
         try await Task.detached(priority: .userInitiated) {
             let app = try IPA.unpack(stored, into: work.appendingPathComponent("unpacked"))
             try Signer.sign(SignJob(app: app, profile: profileData, p12: p12, p12Password: p12Password, bundleId: bundleId,
-                                    removeExtensions: opts.removeExtensions, removeWatch: opts.removeWatchApp))
+                                    removeExtensions: opts.removeExtensions, removeWatch: opts.removeWatchApp,
+                                    certDER: signingCert, teamId: team))
             try IPA.pack(app: app, to: signed)
         }.value
 
