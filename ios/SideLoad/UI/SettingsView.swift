@@ -65,6 +65,26 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
 
+                SectionLabel(text: "LiveContainer")
+                Card(padding: 0) {
+                    if model.liveContainerApp == nil {
+                        Button { model.installLiveContainer() } label: {
+                            NavRow(icon: "square.stack.3d.up", title: "Get LiveContainer",
+                                   subtitle: "Runs any number of apps inside one app, so they don't use your 3 app slots. Installs the newest version from GitHub.")
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(model.isBusy)
+                    } else {
+                        Button { model.sendCertificateToLiveContainer() } label: {
+                            NavRow(icon: "key", title: LiveContainer.hasCertificate(model.settings.certificate?.certDER) ? "Send certificate again" : "Connect LiveContainer",
+                                   subtitle: LiveContainer.hasCertificate(model.settings.certificate?.certDER)
+                                       ? "LiveContainer has SideLoad's certificate. Choose an .ipa and pick \"Add to LiveContainer\"."
+                                       : "Gives LiveContainer SideLoad's certificate so it can run apps. Opens LiveContainer.")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
                 SectionLabel(text: "SideLoad app")
                 Card(padding: 0) {
                     Button { model.updateSelf() } label: {

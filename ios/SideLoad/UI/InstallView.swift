@@ -42,6 +42,9 @@ struct InstallView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Fact(icon: "clock", text: "Free Apple ID: valid for 7 days")
                     Fact(icon: "iphone", text: "Up to 3 apps at once (SideLoad included)")
+                    Fact(icon: "square.stack.3d.up", text: model.liveContainerApp == nil
+                         ? "Need more? Settings → LiveContainer runs any number of apps in one slot"
+                         : "LiveContainer is installed: add apps to it without using a slot")
                     Fact(icon: "arrow.clockwise", text: "Refresh on the iPhone or via computer")
                 }
                 .padding(.top, 4)
@@ -58,7 +61,7 @@ struct InstallView: View {
             let local = Paths.temp.appendingPathComponent(url.lastPathComponent)
             try? FileManager.default.removeItem(at: local)
             guard (try? FileManager.default.copyItem(at: url, to: local)) != nil else { return }
-            model.install(ipa: local)
+            model.choose(ipa: local)
         }
         .onAppear {
             model.checkVPN()

@@ -28,11 +28,22 @@ struct SideLoadApp: App {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
                     try? FileManager.default.removeItem(at: local)
-                    if (try? FileManager.default.copyItem(at: url, to: local)) != nil { model.install(ipa: local) }
+                    if (try? FileManager.default.copyItem(at: url, to: local)) != nil { model.choose(ipa: local) }
+                }
+                .confirmationDialog("Where should this app go?",
+                                    isPresented: Binding(get: { model.pendingIPA != nil }, set: { if !$0 { model.pendingIPA = nil } }),
+                                    titleVisibility: .visible) {
+                    Button("Add to LiveContainer (no app limit)") {
+                        if let u = model.pendingIPA { model.pendingIPA = nil; model.addToLiveContainer(ipa: u) }
+                    }
+                    Button("Install as its own app (uses 1 of 3)") {
+                        if let u = model.pendingIPA { model.pendingIPA = nil; model.install(ipa: u) }
+                    }
+                    Button("Cancel", role: .cancel) { model.pendingIPA = nil }
                 }
         }
         .onChange(of: phase) { p in
-            if p == .active { model.checkVPN(); Task { await model.refreshPCState(); await model.checkForUpdate() } }
+            if p == .active { model.checkVPN(); model.resumeLiveContainer(); Task { await model.refreshPCState(); await model.checkForUpdate() } }
         }
     }
 }

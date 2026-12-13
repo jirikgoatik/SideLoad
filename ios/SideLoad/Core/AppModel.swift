@@ -24,6 +24,8 @@ final class AppModel: ObservableObject {
     @Published var twoFactorRequest: String?             // shows the code sheet
     @Published var pinRequest = false                    // shows the pairing PIN sheet
     @Published var alert: String?
+    @Published var pendingIPA: URL?          // chosen .ipa waiting for "own app or LiveContainer"
+    var liveContainerPending: URL?           // sent to LiveContainer once it has the certificate
     @Published private(set) var vpnOn = VPN.isOn
     @Published var showVPNGuide = false                  // "turn on LocalDevVPN" sheet
     @Published private(set) var vpnAddressesOK = !VPN.needsSubnetSetup
@@ -332,7 +334,7 @@ final class AppModel: ObservableObject {
         return link
     }
 
-    private func installCore(ipa source: URL, progress: @escaping (Double, String) -> Void,
+    func installCore(ipa source: URL, progress: @escaping (Double, String) -> Void,
                              existing: InstalledApp? = nil, keepBundleId: String? = nil) async throws {
         do {
             try await installCoreOnce(ipa: source, progress: progress, existing: existing, keepBundleId: keepBundleId)
@@ -527,7 +529,7 @@ final class AppModel: ObservableObject {
 
     /// Work that talks to this iPhone needs LocalDevVPN: when it's off, ask for it first and
     /// carry on by itself as soon as the tunnel is up.
-    private func onDevice(_ title: String, _ body: @escaping Work) {
+    func onDevice(_ title: String, _ body: @escaping Work) {
         guard !isBusy else { Log.write("Busy, ignored: \(title)"); return }
         checkVPN()
         if deviceReady { run(title, body); return }
