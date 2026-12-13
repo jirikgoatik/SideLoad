@@ -23,30 +23,108 @@ final class DeviceLink {
 
     func install(ipa: URL, progress: @escaping (Double) -> Void) async throws {
         try await Task.detached(priority: .userInitiated) { [self] in
-            try withServices { afc, ip in
-                let remote = "PublicStaging/sideload-\(UUID().uuidString.prefix(8)).ipa"
+            try withServices { afc, ip, misagent in
                 try check(afc_make_directory(afc, "PublicStaging"))
-                try upload(afc: afc, local: ipa, remote: remote) { progress($0 * 0.5) }
-
-                let box = Unmanaged.passRetained(ProgressBox { p in progress(0.5 + Double(p) / 200.0) })
-                defer { box.release() }
-                try check(installation_proxy_install_with_callback(ip, remote, nil, { value, ctx in
-                    guard let ctx else { return }
-                    Unmanaged<ProgressBox>.fromOpaque(ctx).takeUnretainedValue().report(value)
-                }, box.toOpaque()))
+                func attempt() throws {
+                    let remote = "PublicStaging/sideload-\(UUID().uuidString.prefix(8)).ipa"
+                    try upload(afc: afc, local: ipa, remote: remote) { progress($0 * 0.5) }
+                    let box = Unmanaged.passRetained(ProgressBox { p in progress(0.5 + Double(p) / 200.0) })
+                    defer { box.release() }
+                    try check(installation_proxy_install_with_callback(ip, remote, nil, { value, ctx in
+                        guard let ctx else { return }
+                        Unmanaged<ProgressBox>.fromOpaque(ctx).takeUnretainedValue().report(value)
+                    }, box.toOpaque()))
+                }
+                do {
+                    try attempt()
+                } catch where "\(error)".contains("maximum number of installed apps") {
+                    // Like AltStore/SideStore: profiles of apps that are gone stay on the device and still count
+                    // toward the free Apple ID's 3 apps. Remove those and try once more.
+                    guard Self.removeInactiveProfiles(ip: ip, misagent: misagent) > 0 else { throw error }
+                    Log.write("Trying the install again…")
+                    try attempt()
+                }
             }
         }.value
+    }
+
+    /// Removes development provisioning profiles whose app is no longer installed. Returns how many were removed.
+    static func removeInactiveProfiles(ip: OpaquePointer, misagent connect: MisagentConnect) -> Int {
+        // installed user apps
+        var installed = Set<String>()
+        var out: UnsafeMutableRawPointer?
+        var n: Int = 0
+        if let e = installation_proxy_get_apps(ip, "User", nil, 0, &out, &n) {
+            Log.write("Profiles: can't list apps: \(Self.message(e))"); return 0
+        }
+        if let out {
+            let arr = out.assumingMemoryBound(to: plist_t?.self)
+            for i in 0..<n {
+                if let item = plist_dict_get_item(arr[i], "CFBundleIdentifier") {
+                    var s: UnsafeMutablePointer<CChar>?
+                    plist_get_string_val(item, &s)
+                    if let s { installed.insert(String(cString: s)); plist_mem_free(s) }
+                }
+            }
+            idevice_plist_array_free(arr, numericCast(n))
+        }
+        guard !installed.isEmpty else { Log.write("Profiles: no installed apps found, leaving profiles alone."); return 0 }
+
+        let client: OpaquePointer
+        do { client = try connect() } catch { Log.write("Profiles: can't reach the profile service: \(error.localizedDescription)"); return 0 }
+        defer { misagent_client_free(client) }
+
+        var profiles: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?
+        var lens: UnsafeMutablePointer<Int>?
+        var count: Int = 0
+        if let e = misagent_copy_all(client, &profiles, &lens, &count) {
+            Log.write("Profiles: can't list profiles: \(Self.message(e))"); return 0
+        }
+        var stale: [(uuid: String, app: String)] = []
+        if let profiles, let lens {
+            for i in 0..<count {
+                guard let p = profiles[i] else { continue }
+                let data = Data(bytes: p, count: lens[i])
+                guard let start = data.range(of: Data("<?xml".utf8)), let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex),
+                      let plist = try? PropertyListSerialization.propertyList(from: data[start.lowerBound..<end.upperBound], format: nil) as? [String: Any],
+                      let uuid = plist["UUID"] as? String,
+                      let ent = plist["Entitlements"] as? [String: Any],
+                      let appId = ent["application-identifier"] as? String,
+                      ent["get-task-allow"] as? Bool == true else { continue }
+                // "TEAMID.bundle.id" → "bundle.id"
+                let bundle = appId.split(separator: ".", maxSplits: 1).last.map(String.init) ?? appId
+                if bundle.contains("*") || installed.contains(bundle) { continue }
+                stale.append((uuid, bundle))
+            }
+            misagent_free_profiles(profiles, lens, count)
+        }
+        var removed = 0
+        for p in stale {
+            if let e = misagent_remove(client, p.uuid) { Log.write("Profiles: can't remove \(p.app): \(Self.message(e))"); continue }
+            Log.write("Removed the leftover profile of \(p.app) (the app isn't installed any more).")
+            removed += 1
+        }
+        if stale.isEmpty { Log.write("Profiles: no leftover profiles; all \(installed.count) apps are installed.") }
+        return removed
+    }
+
+    static func message(_ e: UnsafeMutablePointer<IdeviceFfiError>) -> String {
+        defer { idevice_error_free(e) }
+        return e.pointee.message.map { String(cString: $0) } ?? "error \(e.pointee.code)"
     }
 
 
     /// Quick reachability test for the status card (VPN on and pairing valid).
     func test() async throws {
-        try await Task.detached { [self] in try withServices { _, _ in } }.value
+        try await Task.detached { [self] in try withServices { _, _, _ in } }.value
     }
 
     // MARK: connection
 
-    private func withServices(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
+    typealias MisagentConnect = () throws -> OpaquePointer
+    typealias Body = (OpaquePointer, OpaquePointer, MisagentConnect) throws -> Void
+
+    private func withServices(_ body: Body) throws {
         guard #available(iOS 17.4, *) else {
             if #available(iOS 17.0, *) { try withCoreDeviceProxy(body) } else { try withLockdown(body) }
             return
@@ -57,7 +135,7 @@ final class DeviceLink {
         var reached = false
         if RPPairingStore.load() != nil {
             do {
-                try withRemotePairing { afc, ip in reached = true; try body(afc, ip) }
+                try withRemotePairing { afc, ip, mis in reached = true; try body(afc, ip, mis) }
                 return
             } catch where !reached && PairingStore.exists {
                 Log.write("Device: RemotePairing failed (\(error.localizedDescription)); trying CoreDeviceProxy.")
@@ -67,7 +145,7 @@ final class DeviceLink {
             throw UserError("No pairing file yet. Connect this iPhone to SideLoad on your computer once (USB), or load a pairing file in Settings.")
         }
         do {
-            try withCoreDeviceProxy { afc, ip in reached = true; try body(afc, ip) }
+            try withCoreDeviceProxy { afc, ip, mis in reached = true; try body(afc, ip, mis) }
         } catch where !reached {
             Log.write("Device: CoreDeviceProxy failed (\(error.localizedDescription)); trying plain lockdown.")
             try withLockdown(body)
@@ -164,7 +242,7 @@ final class DeviceLink {
         return e.pointee.message.map { String(cString: $0) } ?? "error \(e.pointee.code)"
     }
 
-    private func withCoreDeviceProxy(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
+    private func withCoreDeviceProxy(_ body: Body) throws {
         guard let data = try? Data(contentsOf: PairingStore.url) else {
             throw UserError("Pairing file missing. Install SideLoad to this iPhone from a computer, which adds it.")
         }
@@ -201,10 +279,10 @@ final class DeviceLink {
         try check(installation_proxy_connect_rsd(adapter, handshake, &ip), hint: "(installer)")
         defer { installation_proxy_client_free(ip) }
         Log.write("Device: connected to AFC and the installer.")
-        try body(afc!, ip!)
+        try body(afc!, ip!, { var m: OpaquePointer?; try check(misagent_connect_rsd(adapter, handshake, &m)); return m! })
     }
 
-    private func withRemotePairing(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
+    private func withRemotePairing(_ body: Body) throws {
         guard let data = RPPairingStore.load() else { throw UserError("No RemotePairing record.") }
         var pairing: OpaquePointer?
         try data.withUnsafeBytes { try check(rp_pairing_file_from_bytes($0.bindMemory(to: UInt8.self).baseAddress, UInt(data.count), &pairing)) }
@@ -246,10 +324,10 @@ final class DeviceLink {
         defer { afc_client_free(afc) }
         try check(installation_proxy_connect_rsd(adapter, handshake, &ip))
         defer { installation_proxy_client_free(ip) }
-        try body(afc!, ip!)
+        try body(afc!, ip!, { var m: OpaquePointer?; try check(misagent_connect_rsd(adapter, handshake, &m)); return m! })
     }
 
-    private func withLockdown(_ body: (OpaquePointer, OpaquePointer) throws -> Void) throws {
+    private func withLockdown(_ body: Body) throws {
         guard let data = try? Data(contentsOf: PairingStore.url) else {
             throw UserError("Pairing file missing. Install SideLoad to this iPhone from a computer, which adds it.")
         }
@@ -277,7 +355,7 @@ final class DeviceLink {
         defer { afc_client_free(afc) }
         try check(installation_proxy_connect(provider, &ip))
         defer { installation_proxy_client_free(ip) }
-        try body(afc!, ip!)
+        try body(afc!, ip!, { var m: OpaquePointer?; try check(misagent_connect(provider, &m)); return m! })
     }
 
     private func upload(afc: OpaquePointer, local: URL, remote: String, progress: (Double) -> Void) throws {

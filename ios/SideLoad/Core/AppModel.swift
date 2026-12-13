@@ -365,7 +365,7 @@ final class AppModel: ObservableObject {
             if !names.contains(name) { names.append(name) }
         }
         let list = names.isEmpty ? "" : " Now installed: " + names.joined(separator: ", ") + "."
-        return "A free Apple ID can have only 3 sideloaded apps on this device at once (apps from SideStore, AltStore and similar count too).\(list) Delete one you don't need from the Home Screen, then try again."
+        return "A free Apple ID can have only 3 sideloaded apps on this device at once (apps from SideStore, AltStore and similar count too).\(list) Delete one you don't need, then try again. Can't find it? On iPad and iPhone it may be hidden: App Library → Hidden."
     }
 
     private func installCoreOnce(ipa source: URL, progress: @escaping (Double, String) -> Void,

@@ -6,6 +6,7 @@ using iMobileDevice.Afc;
 using iMobileDevice.iDevice;
 using iMobileDevice.InstallationProxy;
 using iMobileDevice.Lockdown;
+using iMobileDevice.Misagent;
 using iMobileDevice.Plist;
 using SideLoad.Core;
 
@@ -193,9 +194,87 @@ public static class DeviceService
         Task.Run(async () =>
         {
             await DeviceLock.WaitAsync(ct);
-            try { InstallCore(device, ipaPath, progress, ct); }
+            try
+            {
+                try { InstallCore(device, ipaPath, progress, ct); }
+                catch (UserException ex) when (ex.InnerException is AppLimitHit)
+                {
+                    // Like AltStore/SideStore: profiles of apps that were deleted stay on the device and still count
+                    // toward the free Apple ID's 3 apps. Remove those and try once more.
+                    if (RemoveInactiveProfiles(device) == 0) throw;
+                    Log.Write("Trying the install again…");
+                    InstallCore(device, ipaPath, progress, ct);
+                }
+            }
             finally { DeviceLock.Release(); }
         }, ct);
+
+    private sealed class AppLimitHit : Exception;
+
+    /// <summary>Removes development profiles whose app is no longer installed. Returns how many were removed. Caller holds DeviceLock.</summary>
+    private static int RemoveInactiveProfiles(IosDevice device)
+    {
+        var lib = Lib;
+        using var dev = Open(device.Udid, device.Network);
+        using (Lockdown(dev)) { }
+
+        var installed = new HashSet<string>(StringComparer.Ordinal);
+        if (lib.InstallationProxy.instproxy_client_start_service(dev, out var ip, Label) != InstallationProxyError.Success) return 0;
+        using (ip)
+        {
+            using var opts = lib.InstallationProxy.instproxy_client_options_new();
+            lib.InstallationProxy.instproxy_client_options_add(opts, "ApplicationType", "User", 0);
+            if (lib.InstallationProxy.instproxy_browse(ip, opts, out var result) != InstallationProxyError.Success) return 0;
+            using (result)
+            {
+                var xml = ToXml(result);
+                foreach (var d in (xml != null ? Plist.ParseXml(xml) as List<object> : null) ?? new())
+                    if (d is Dictionary<string, object> app && app.Str("CFBundleIdentifier") is { } id) installed.Add(id);
+            }
+        }
+        if (installed.Count == 0) { Log.Write("Profiles: no installed apps found, leaving profiles alone."); return 0; }
+
+        if (lib.Misagent.misagent_client_start_service(dev, out var mis, Label) != MisagentError.Success)
+        {
+            Log.Write("Profiles: can't reach the profile service."); return 0;
+        }
+        using (mis)
+        {
+            if (lib.Misagent.misagent_copy_all(mis, out var all) != MisagentError.Success) { Log.Write("Profiles: can't list profiles."); return 0; }
+            var stale = new List<(string Uuid, string App)>();
+            using (all)
+            {
+                var xml = ToXml(all);
+                foreach (var item in (xml != null ? Plist.ParseXml(xml) as List<object> : null) ?? new())
+                {
+                    if (item is not byte[] data) continue;
+                    try
+                    {
+                        var text = System.Text.Encoding.UTF8.GetString(data);
+                        int a = text.IndexOf("<?xml", StringComparison.Ordinal), b = text.IndexOf("</plist>", a < 0 ? 0 : a, StringComparison.Ordinal);
+                        if (a < 0 || b < 0) continue;
+                        if (Plist.ParseXml(text[a..(b + 8)]) is not Dictionary<string, object> prof) continue;
+                        if (prof.Str("UUID") is not { } uuid || prof.GetValueOrDefault("Entitlements") is not Dictionary<string, object> ent) continue;
+                        if (ent.Str("application-identifier") is not { } appId || ent.GetValueOrDefault("get-task-allow") is not true) continue;
+                        var dot = appId.IndexOf('.');
+                        var bundle = dot >= 0 ? appId[(dot + 1)..] : appId;
+                        if (bundle.Contains('*') || installed.Contains(bundle)) continue;
+                        stale.Add((uuid, bundle));
+                    }
+                    catch { }
+                }
+            }
+            var removed = 0;
+            foreach (var (uuid, app) in stale)
+            {
+                if (lib.Misagent.misagent_remove(mis, uuid) != MisagentError.Success) { Log.Write($"Profiles: can't remove {app}."); continue; }
+                Log.Write($"Removed the leftover profile of {app} (the app isn't installed any more).");
+                removed++;
+            }
+            if (stale.Count == 0) Log.Write($"Profiles: no leftover profiles; all {installed.Count} apps are installed.");
+            return removed;
+        }
+    }
 
     private static void InstallCore(IosDevice device, string ipaPath, IProgress<(int percent, string status)>? progress, CancellationToken ct)
     {
@@ -281,7 +360,9 @@ public static class DeviceService
                         if (ct.IsCancellationRequested) throw new OperationCanceledException(ct);
                     }
                     GC.KeepAlive(cb);
-                    if (error != null) throw new UserException(TranslateInstallError(error));
+                    if (error != null)
+                        throw new UserException(TranslateInstallError(error),
+                            error.Contains("maximum number of installed apps") || error.Contains("0xe8008021") ? new AppLimitHit() : null);
                     progress?.Report((100, "Done"));
                 }
             }
@@ -297,7 +378,7 @@ public static class DeviceService
         // checked first: iOS reports this one as ApplicationVerificationFailed too
         if (error.Contains("maximum number of installed apps") || error.Contains("0xe8008021"))
             return "A free Apple ID can have only 3 sideloaded apps on this device at once (apps from SideStore, AltStore and similar count too). " +
-                   "Delete one you don't need from the Home Screen, then try again.";
+                   "Delete one you don't need, then try again. Can't find it? It may be hidden: App Library → Hidden.";
         if (error.Contains("ApplicationVerificationFailed"))
             return "The iPhone rejected the app's signature (ApplicationVerificationFailed). Is the device registered and the certificate valid? " + error;
         if (error.Contains("MismatchedApplicationIdentifierEntitlement"))
