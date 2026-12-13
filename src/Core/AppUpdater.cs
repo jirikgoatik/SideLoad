@@ -27,7 +27,21 @@ public static class AppUpdater
         }
     }
 
-    public static string VersionText => BuildCommit is { Length: >= 7 } c ? $"build {c[..7]}" : "local build";
+    /// <summary>This build's version, e.g. "1.1.0".</summary>
+    public static string Version
+    {
+        get
+        {
+            var v = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
+            var i = v.IndexOf('+');
+            return i >= 0 ? v[..i] : v;
+        }
+    }
+
+    public static string VersionText => BuildCommit is { Length: >= 7 } c ? $"version {Version} ({c[..7]})" : $"version {Version} (local build)";
+
+    /// <summary>Version of the newest release (from its title), once <see cref="CheckAsync"/> has run.</summary>
+    public static string? LatestVersion { get; private set; }
 
     private static HttpClient Http()
     {
@@ -44,6 +58,11 @@ public static class AppUpdater
             using var http = Http();
             using var doc = JsonDocument.Parse(await http.GetStringAsync(ReleaseApi, ct));
             var latest = doc.RootElement.GetProperty("target_commitish").GetString();
+            if (doc.RootElement.TryGetProperty("name", out var name) && name.GetString() is { } title)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(title, @"\d+\.\d+(\.\d+)?");
+                LatestVersion = m.Success ? m.Value : null;
+            }
             if (string.IsNullOrEmpty(latest)) return null;
             var mine = BuildCommit;
             return mine == null || !latest.StartsWith(mine, StringComparison.OrdinalIgnoreCase) && !mine.StartsWith(latest, StringComparison.OrdinalIgnoreCase);

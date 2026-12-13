@@ -328,7 +328,8 @@ public partial class MainWindow : Window, IUserPrompts, ICompanionHost
         UpdateDot.Visibility = _updateAvailable ? Visibility.Visible : Visibility.Collapsed;
         UpdateButton.Content = _updateAvailable ? "Update now" : "Check for updates";
         UpdateButton.Style = (Style)FindResource(_updateAvailable ? typeof(Button) : "Secondary");
-        UpdateTitle.Text = _updateAvailable ? "A new version is available" : "SideLoad for Windows";
+        UpdateTitle.Text = !_updateAvailable ? "SideLoad for Windows"
+            : AppUpdater.LatestVersion is { } nv && nv != AppUpdater.Version ? $"Version {nv} is available" : "A new version is available";
         UpdateStatus.Text = r == null ? $"{AppUpdater.VersionText} · can't reach GitHub"
             : _updateAvailable ? $"{AppUpdater.VersionText} · downloads, installs and restarts SideLoad"
             : $"{AppUpdater.VersionText} · up to date";

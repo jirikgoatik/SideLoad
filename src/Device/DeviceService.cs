@@ -294,12 +294,14 @@ public static class DeviceService
 
     private static string TranslateInstallError(string error)
     {
+        // checked first: iOS reports this one as ApplicationVerificationFailed too
+        if (error.Contains("maximum number of installed apps") || error.Contains("0xe8008021"))
+            return "A free Apple ID can have only 3 sideloaded apps on this device at once (apps from SideStore, AltStore and similar count too). " +
+                   "Delete one you don't need from the Home Screen, then try again.";
         if (error.Contains("ApplicationVerificationFailed"))
             return "The iPhone rejected the app's signature (ApplicationVerificationFailed). Is the device registered and the certificate valid? " + error;
         if (error.Contains("MismatchedApplicationIdentifierEntitlement"))
             return "The same app is already on the iPhone, signed with a different certificate. Delete it and try again.";
-        if (error.Contains("maximum number of installed apps") || error.Contains("0xe8008021"))
-            return "A free Apple ID allows only 3 active apps per device. Remove one and try again.";
         if (error.Contains("DeviceOSVersionTooLow"))
             return "The app requires a newer iOS. " + error;
         return "Installation failed: " + error;

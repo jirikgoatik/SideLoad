@@ -69,8 +69,9 @@ struct SettingsView: View {
                 Card(padding: 0) {
                     Button { model.updateSelf() } label: {
                         NavRow(icon: "arrow.down.circle", title: model.updateAvailable ? "Update SideLoad" : "Reinstall newest SideLoad",
-                               subtitle: model.updateAvailable ? "A new version is ready. Installs on this iPhone, no computer needed."
-                                                               : "You have the newest version.")
+                               subtitle: model.updateAvailable
+                                   ? "Version \(model.latestVersion ?? "new") is ready. Installs on this iPhone, no computer needed."
+                                   : "You have the newest version (\(AppModel.appVersion)).")
                     }
                     .buttonStyle(.plain)
                     .disabled(model.isBusy)
@@ -84,7 +85,7 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
 
-                Text("SideLoad \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                Text("SideLoad \(AppModel.appVersion)")
                     .font(.system(size: 12)).foregroundStyle(Palette.faint)
                     .frame(maxWidth: .infinity).padding(.top, 16)
             }

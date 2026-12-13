@@ -74,6 +74,12 @@ jobs:
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
           # lets the app see when GitHub has a newer build (Settings → Update SideLoad)
           /usr/libexec/PlistBuddy -c "Add :SideLoadCommit string $GITHUB_SHA" "$APP/Info.plist"
+          # every build gets a new version: 1.1.<run number>
+          VER="1.1.$GITHUB_RUN_NUMBER"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VER" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $GITHUB_RUN_NUMBER" "$APP/Info.plist"
+          echo "SIDELOAD_VERSION=$VER" >> "$GITHUB_ENV"
+          echo "version $VER"
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
           (cd out && zip -qry SideLoad-iOS.ipa Payload)
           ls -la out
@@ -90,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete ios-latest --yes --cleanup-tag || true
-          gh release create ios-latest out/SideLoad-iOS.ipa --target "$GITHUB_SHA"             --title "SideLoad for iPhone (latest build)"             --notes "Unsigned build of commit $GITHUB_SHA. Install it with SideLoad on Windows: hover the sidebar, then click Install SideLoad app in the device card."
+          gh release create ios-latest out/SideLoad-iOS.ipa --target "$GITHUB_SHA"             --title "SideLoad for iPhone $SIDELOAD_VERSION"             --notes "Unsigned build of commit $GITHUB_SHA. Install it with SideLoad on Windows: hover the sidebar, then click Install SideLoad app in the device card."
 
       - uses: actions/upload-artifact@v4
         if: always()

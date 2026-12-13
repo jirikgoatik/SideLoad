@@ -10,6 +10,8 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <AssemblyTitle>SideLoad</AssemblyTitle>
+    <!-- raise with every release (Settings shows it; the windows-latest release title carries it) -->
+    <Version>1.1.0</Version>
     <ApplicationIcon>SideLoad.ico</ApplicationIcon>
   </PropertyGroup>
 

@@ -29,6 +29,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var vpnAddressesOK = !VPN.needsSubnetSetup
     @Published var showAddressGuide = false              // iOS 26.4+: LocalDevVPN addresses in the Wi-Fi subnet
     @Published private(set) var updateAvailable = false  // a newer SideLoad build is on GitHub
+    @Published private(set) var latestVersion: String?   // e.g. "1.1.52", from the release title
     var deviceReady: Bool { vpnOn && vpnAddressesOK }
 
     let pc = PCLink()
@@ -70,6 +71,7 @@ final class AppModel: ObservableObject {
     static let latestIpaURL = URL(string: "https://github.com/jirikgoatik/SideLoad/releases/download/ios-latest/SideLoad-iOS.ipa")!
     private static let latestReleaseAPI = URL(string: "https://api.github.com/repos/jirikgoatik/SideLoad/releases/tags/ios-latest")!
     /// Commit this build was made from (CI writes it into Info.plist).
+    static var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
     static var buildCommit: String? { Bundle.main.object(forInfoDictionaryKey: "SideLoadCommit") as? String }
 
     func checkForUpdate() async {
@@ -81,6 +83,7 @@ final class AppModel: ObservableObject {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let latest = json["target_commitish"] as? String else { return }
         updateAvailable = Self.buildCommit.map { $0 != latest } ?? true
+        latestVersion = (json["name"] as? String)?.firstMatch(of: /\d+\.\d+(\.\d+)?/).map { String($0.0) }
     }
 
     /// Downloads the newest SideLoad, signs it with this Apple ID and installs it over itself. No computer needed.
@@ -334,6 +337,7 @@ final class AppModel: ObservableObject {
         do {
             try await installCoreOnce(ipa: source, progress: progress, existing: existing, keepBundleId: keepBundleId)
         } catch {
+            if let limit = Self.appLimitMessage(error) { throw UserError(limit) }
             // "A valid provisioning profile for this executable was not found": the profile was made for
             // another UDID (e.g. SideLoad was set up from a different iPhone/iPad). Use the UDID the device
             // reported over the tunnel and try once more with a new profile.
@@ -344,6 +348,24 @@ final class AppModel: ObservableObject {
             Keychain.setString(real, for: "device.udid")
             try await installCoreOnce(ipa: source, progress: progress, existing: existing, keepBundleId: keepBundleId)
         }
+    }
+
+    /// installd: "This device has reached the maximum number of installed apps using a free developer profile: {(…)}".
+    /// Free Apple IDs may have 3 sideloaded apps on a device at once, counting other tools (SideStore, AltStore…).
+    static func appLimitMessage(_ error: Error) -> String? {
+        let text = "\(error.localizedDescription) \(error)"
+        guard text.contains("maximum number of installed apps") else { return nil }
+        var names: [String] = []
+        for m in text.matches(of: /"[A-Z0-9]{10}\.([^"\\]+)/) {
+            var id = String(m.1)
+            if let r = id.range(of: #"\.[A-Z0-9]{10}$"#, options: .regularExpression) { id.removeSubrange(r) }
+            let known: [(String, String)] = [("sideload", "SideLoad"), ("sidestore", "SideStore"), ("altstore", "AltStore"),
+                                             ("feather", "Feather"), ("livecontainer", "LiveContainer")]
+            let name = known.first { id.lowercased().contains($0.0) }?.1 ?? id
+            if !names.contains(name) { names.append(name) }
+        }
+        let list = names.isEmpty ? "" : " Now installed: " + names.joined(separator: ", ") + "."
+        return "A free Apple ID can have only 3 sideloaded apps on this device at once (apps from SideStore, AltStore and similar count too).\(list) Delete one you don't need from the Home Screen, then try again."
     }
 
     private func installCoreOnce(ipa source: URL, progress: @escaping (Double, String) -> Void,
