@@ -31,6 +31,8 @@ The iPhone can refresh without a PC because the PC once sets up trust with it ov
 - At most 10 new apps per 7 days.
 - At most 2 certificates. When they run out, SideLoad offers to revoke the old ones. Apps from AltStore/SideStore then stop working.
 
+**More than 3 apps:** in the SideLoad iPhone app, open Settings → LiveContainer → Get LiveContainer, then Connect. When you choose an .ipa, pick "Add to LiveContainer". [LiveContainer](https://github.com/LiveContainer/LiveContainer) runs any number of apps inside itself and uses only 1 of the 3 slots. Some apps work less well inside it (for example notifications or widgets).
+
 ## How it works inside
 - **Apple sign-in:** Xcode's protocol (GrandSlam SRP + 2FA). Apple's "machine identity" (anisette) comes from public SideStore servers. You can pick another one in Settings.
 - **Signing:** [zsign](https://github.com/zhlynn/zsign). **Installing from the PC:** libimobiledevice.
