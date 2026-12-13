@@ -42,9 +42,12 @@ enum Signer {
         try job.profile.write(to: profileURL)
         defer { try? fm.removeItem(at: profileURL) }
 
-        // zsign calls the completion block unconditionally when it finishes, so it must not be nil (that crashed the app)
+        // zsign calls the completion block unconditionally when it finishes, so it must not be nil (that crashed the app).
+        // Zsign-Package's `removeProvision` is inverted: only `true` writes embedded.mobileprovision into the app
+        // (Feather passes `!removeProvisioning`). Without it iOS rejects every app with 0xe8008015.
         let ok = Zsign.sign(appPath: job.app.path, provisionPath: profileURL.path,
                             p12Path: job.p12.path, p12Password: job.p12Password,
+                            removeProvision: true,
                             completion: { success in Log.write(success ? "zsign: signed." : "zsign: signing failed.") })
         guard ok else { throw UserError("Signing failed (zsign). Check the certificate in Settings → Log.") }
         verify(job)
@@ -55,7 +58,11 @@ enum Signer {
     private static func verify(_ job: SignJob) {
         var problems: [String] = []
         let embedded = try? Data(contentsOf: job.app.appendingPathComponent("embedded.mobileprovision"))
-        if embedded != job.profile { problems.append(embedded == nil ? "no embedded.mobileprovision" : "embedded.mobileprovision is not the new profile") }
+        if embedded == nil {
+            // safety net: put the profile in ourselves (it's covered by CodeResources only as an omitted file)
+            try? job.profile.write(to: job.app.appendingPathComponent("embedded.mobileprovision"))
+            problems.append("zsign left out embedded.mobileprovision (added it)")
+        } else if embedded != job.profile { problems.append("embedded.mobileprovision is not the new profile") }
 
         let info = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: job.app.appendingPathComponent("Info.plist")), format: nil)) as? [String: Any]
         guard let exe = info?["CFBundleExecutable"] as? String else { Log.write("Signature check: Info.plist has no CFBundleExecutable."); return }
