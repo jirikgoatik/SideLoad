@@ -43,7 +43,29 @@ final class Anisette {
     }
 
     /// Forget the identity: the next request provisions a new one (Apple then asks for a two-factor code).
-    func resetIdentity() { settings.anisette = nil }
+    func resetIdentity() { settings.anisette = nil; cachedHeaders = nil }
+
+    /// Servers that run the same provisioning code: an identity made on one works on all of them. When the chosen one
+    /// is overloaded the next is asked right away. A server that isn't listed here is never swapped for another.
+    private static let interchangeableServers = ["https://ani.iloader.app", "https://new.ani.sidestore.io", "https://ani.sidestore.io",
+                                                 "https://ani.sidestore.app", "https://ani.sidestore.zip"]
+    private var lastGood: String?
+
+    // One set of headers is good for a while (iloader uses it for 60 s too); an install makes about six requests.
+    private static let headersLifetime: TimeInterval = 60
+    private var cachedHeaders: (headers: [String: String], key: String, made: Date)?
+
+    private func serversToAsk() -> [String] {
+        guard Self.interchangeableServers.contains(server) else { return [server] }
+        var list = [server] + Self.interchangeableServers.filter { $0 != server }
+        if let good = lastGood, let i = list.firstIndex(of: good) { list.remove(at: i); list.insert(good, at: 0) }
+        return list
+    }
+
+    private func keep(_ h: [String: String], _ id: AnisetteIdentity) -> [String: String] {
+        cachedHeaders = (h, id.identifier + "|" + server, Date())
+        return h
+    }
 
     func headers() async throws -> [String: String] {
         try await ensureClientInfo()
@@ -51,11 +73,13 @@ final class Anisette {
         if id == nil || id!.serverURL != server || id!.clientInfo != identityTag || Keychain.string("anisette.adipb") == nil {
             id = try await provision()
         }
-        if let h = try await requestHeaders(id!) { return h }
+        if let c = cachedHeaders, c.key == id!.identifier + "|" + server,
+           (0..<Self.headersLifetime).contains(Date().timeIntervalSince(c.made)) { return c.headers }
+        if let h = try await requestHeaders(id!) { return keep(h, id!) }
         Log.write("Anisette: identity invalid, provisioning again.")
         id = try await provision()
         guard let h = try await requestHeaders(id!) else { throw UserError("Anisette server returned no headers even after re-provisioning.") }
-        return h
+        return keep(h, id!)
     }
 
     private func ensureClientInfo() async throws {
@@ -198,26 +222,38 @@ final class Anisette {
 
     private func requestHeaders(_ id: AnisetteIdentity) async throws -> [String: String]? {
         guard let adiPb = Keychain.string("anisette.adipb"), let identifier = Data(base64Encoded: id.identifier) else { return nil }
-        var req = URLRequest(url: URL(string: "\(server)/v3/get_headers")!)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try JSONSerialization.data(withJSONObject: ["identifier": id.identifier, "adi_pb": adiPb])
+        let body = try JSONSerialization.data(withJSONObject: ["identifier": id.identifier, "adi_pb": adiPb])
         var why = ""
-        for attempt in 1...6 {
-            let (data, resp) = try await HTTP.session.data(for: req)
-            let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-            if let md = json["X-Apple-I-MD"] as? String, let mdm = json["X-Apple-I-MD-M"] as? String {
-                return ["X-Apple-I-MD": md,
-                        "X-Apple-I-MD-M": mdm,
-                        "X-Mme-Device-Id": Self.deviceId(identifier),
-                        Self.routingInfo: (json[Self.routingInfo] as? String) ?? "17106176"]
+        for round in 1...5 {
+            for host in serversToAsk() {
+                var req = URLRequest(url: URL(string: "\(host)/v3/get_headers")!)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 8
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.httpBody = body
+                var result = ""
+                do {
+                    let (data, resp) = try await HTTP.session.data(for: req)
+                    let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+                    if let md = json["X-Apple-I-MD"] as? String, let mdm = json["X-Apple-I-MD-M"] as? String {
+                        lastGood = host
+                        return ["X-Apple-I-MD": md,
+                                "X-Apple-I-MD-M": mdm,
+                                "X-Mme-Device-Id": Self.deviceId(identifier),
+                                Self.routingInfo: (json[Self.routingInfo] as? String) ?? "17106176"]
+                    }
+                    result = json["result"] as? String ?? "HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"
+                    why = "\(result) \(json["message"] as? String ?? "")".trimmingCharacters(in: .whitespaces)
+                } catch {
+                    if Task.isCancelled { throw error }
+                    why = error.localizedDescription
+                }
+                Log.write("Anisette get_headers from \(host.replacingOccurrences(of: "https://", with: "")): \(why)")
+                // only the server that made the identity can say it's no longer good
+                if result == "GetHeadersError" && host == server { return nil }
             }
-            let result = json["result"] as? String ?? "HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"
-            why = "\(result) \(json["message"] as? String ?? "")".trimmingCharacters(in: .whitespaces)
-            Log.write("Anisette get_headers: \(why)")
-            if result == "GetHeadersError" { return nil }
-            // an overloaded server says nothing about the identity: keep it (a new one would need a new two-factor code)
-            if attempt < 6 { try await Task.sleep(nanoseconds: UInt64(attempt) * 1_000_000_000) }
+            // overloaded servers say nothing about the identity: keep it (a new one would need a new two-factor code)
+            if round < 5 { try await Task.sleep(nanoseconds: UInt64(round) * 1_000_000_000) }
         }
         throw UserError("Anisette server \(server) is overloaded (\(why)). Try again in a minute or pick another server in Settings.")
     }

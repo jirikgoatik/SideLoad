@@ -185,7 +185,8 @@ public static class Zsign
             if (r.RemoveWatch) args.Add("-W");
             var zsignTemp = Path.Combine(work, "tmp");
             Directory.CreateDirectory(zsignTemp); // zsign refuses a temp folder that does not exist yet
-            args.AddRange(new[] { "-z", "6", "-t", zsignTemp, "-o", r.OutputIpa, r.InputIpa });
+            // most of an app is already compressed: level 6 saves about 1 % and takes much longer
+            args.AddRange(new[] { "-z", "1", "-t", zsignTemp, "-o", r.OutputIpa, r.InputIpa });
 
             var (code, output) = await RunAsync(zsignPath, args, ct);
             if (code != 0 || !File.Exists(r.OutputIpa))

@@ -61,10 +61,37 @@ public sealed class Anisette
     public void ResetIdentity()
     {
         _identity = null;
+        _cached = null;
         if (_persist) { _settings.Anisette = null; _settings.Save(); }
     }
 
-    /// <summary>Returns a fresh set of anisette headers, provisioning a new identity first if needed.</summary>
+    /// <summary>
+    /// Servers that run the same provisioning code: an identity made on one works on all of them. When the chosen one
+    /// is overloaded the next is asked right away. A server that isn't listed here is never swapped for another.
+    /// </summary>
+    private static readonly string[] InterchangeableServers =
+    {
+        "https://ani.iloader.app", "https://new.ani.sidestore.io", "https://ani.sidestore.io",
+        "https://ani.sidestore.app", "https://ani.sidestore.zip",
+    };
+    private string? _lastGood;
+
+    // One set of headers is good for a while (iloader uses it for 60 s too); an install makes about six requests.
+    private static readonly TimeSpan HeadersLifetime = TimeSpan.FromSeconds(60);
+    private (Dictionary<string, string> Headers, string Key, long Tick)? _cached;
+
+    private List<string> ServersToAsk()
+    {
+        var servers = new List<string> { ServerUrl };
+        if (InterchangeableServers.Contains(ServerUrl))
+        {
+            servers.AddRange(InterchangeableServers.Where(s => s != ServerUrl));
+            if (_lastGood != null && servers.Remove(_lastGood)) servers.Insert(0, _lastGood);
+        }
+        return servers;
+    }
+
+    /// <summary>Returns the anisette headers, provisioning a new identity first if needed.</summary>
     public async Task<Dictionary<string, string>> GetHeadersAsync(CancellationToken ct = default)
     {
         await EnsureClientInfoAsync(ct);
@@ -75,6 +102,10 @@ public sealed class Anisette
             id = await ProvisionAsync(ct);
         }
 
+        var key = id.Identifier + "|" + ServerUrl;
+        if (_cached is { } c && c.Key == key && Environment.TickCount64 - c.Tick < HeadersLifetime.TotalMilliseconds)
+            return new(c.Headers);
+
         var headers = await RequestHeadersAsync(id, ct);
         if (headers == null)
         {
@@ -83,6 +114,7 @@ public sealed class Anisette
             id = await ProvisionAsync(ct);
             headers = await RequestHeadersAsync(id, ct) ?? throw new UserException("Anisette server returned no headers even after re-provisioning.");
         }
+        _cached = (new(headers), id.Identifier + "|" + ServerUrl, Environment.TickCount64);
         return headers;
     }
 
@@ -255,28 +287,45 @@ public sealed class Anisette
         catch { return null; }
 
         var payload = new JsonObject { ["identifier"] = id.Identifier, ["adi_pb"] = adiPb };
-        JsonNode? node;
-        string? md, mdm;
-        for (int attempt = 1; ; attempt++)
+        JsonNode? node = null;
+        string? md = null, mdm = null;
+        var why = "";
+        for (int round = 1; round <= 5 && mdm == null; round++)
         {
-            using var content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
-            using var resp = await Http.Client.PostAsync($"{ServerUrl}/v3/get_headers", content, ct);
-            var json = await resp.Content.ReadAsStringAsync(ct);
-            try { node = JsonNode.Parse(json); } catch { node = null; }
+            foreach (var server in ServersToAsk())
+            {
+                string? result = null;
+                try
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(8));
+                    using var content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
+                    using var resp = await Http.Client.PostAsync($"{server}/v3/get_headers", content, timeout.Token);
+                    var json = await resp.Content.ReadAsStringAsync(timeout.Token);
+                    try { node = JsonNode.Parse(json); } catch { node = null; }
 
-            md = node?["X-Apple-I-MD"]?.GetValue<string>();
-            mdm = node?["X-Apple-I-MD-M"]?.GetValue<string>();
-            if (md != null && mdm != null) break;
+                    md = node?["X-Apple-I-MD"]?.GetValue<string>();
+                    mdm = node?["X-Apple-I-MD-M"]?.GetValue<string>();
+                    if (md != null && mdm != null) { _lastGood = server; break; }
+                    mdm = null;
 
-            var result = node?["result"]?.ToString();
-            var why = $"{result} {node?["message"]}".Trim();
-            if (why.Length == 0) why = $"HTTP {(int)resp.StatusCode}";
-            Log.Write($"Anisette get_headers: {why}");
-            if (result == "GetHeadersError") return null;
-            // an overloaded server says nothing about the identity: keep it (a new one would need a new two-factor code)
-            if (attempt == 6) throw new UserException($"Anisette server {ServerUrl} is overloaded ({why}). Try again in a minute or pick another server in Settings.");
-            await Task.Delay(attempt * 1000, ct);
+                    result = node?["result"]?.ToString();
+                    why = $"{result} {node?["message"]}".Trim();
+                    if (why.Length == 0) why = $"HTTP {(int)resp.StatusCode}";
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+                {
+                    why = ex is HttpRequestException ? ex.Message : "no answer in 8 s";
+                }
+                Log.Write($"Anisette get_headers from {new Uri(server).Host}: {why}");
+                // only the server that made the identity can say it's no longer good
+                if (result == "GetHeadersError" && server == ServerUrl) return null;
+            }
+            // overloaded servers say nothing about the identity: keep it (a new one would need a new two-factor code)
+            if (mdm == null && round < 5) await Task.Delay(round * 1000, ct);
         }
+        if (md == null || mdm == null)
+            throw new UserException($"Anisette server {ServerUrl} is overloaded ({why}). Try again in a minute or pick another server in Settings.");
 
         var identifier = Identifier(id);
         return new Dictionary<string, string>

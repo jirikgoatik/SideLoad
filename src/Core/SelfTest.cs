@@ -171,6 +171,8 @@ public static class SelfTest
         {
             var anisette = new Anisette(settings);
             var headers = await anisette.GetHeadersAsync();
+            var again = await anisette.GetHeadersAsync();
+            if (again["X-Apple-I-MD"] == headers["X-Apple-I-MD"]) Ok("anisette headers reused"); else Fail("anisette headers requested twice");
             Ok($"anisette headers from {settings.AnisetteUrl}: {string.Join(", ", headers.Keys)}");
             var auth = new GsaAuth(anisette);
             try
