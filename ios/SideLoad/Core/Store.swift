@@ -22,8 +22,8 @@ struct Settings: Codable {
     var teamId: String?
     var teamName: String?
     var anisetteURL: String = "https://new.ani.sidestore.io"
-    var clientInfo: String = "<Mac14,15> <Mac OS X;27.0.1;26A434> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
-    var clientUserAgent: String = "akd/1.0 CFNetwork/3896.100.1.1.1 Darwin/27.0.0"
+    var clientInfo: String = Settings.defaultClientInfo
+    var clientUserAgent: String = Settings.defaultClientUserAgent
     var anisette: AnisetteIdentity?
     var certificate: CertificateRecord?
     var removeExtensions: Bool = true
@@ -33,10 +33,18 @@ struct Settings: Codable {
     /// "Refresh via PC" first when the PC is reachable, otherwise on-device.
     var preferPC: Bool = false
 
+    static let defaultClientInfo = "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    static let defaultClientUserAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+    // defaults of earlier versions: replaced on load
+    private static let oldClientInfo = "<Mac14,15> <Mac OS X;27.0.1;26A434> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    private static let oldClientUserAgent = "akd/1.0 CFNetwork/3896.100.1.1.1 Darwin/27.0.0"
+
     private static let url = Paths.support.appendingPathComponent("settings.json")
 
     static func load() -> Settings {
-        guard let d = try? Data(contentsOf: url), let s = try? JSONDecoder().decode(Settings.self, from: d) else { return Settings() }
+        guard let d = try? Data(contentsOf: url), var s = try? JSONDecoder().decode(Settings.self, from: d) else { return Settings() }
+        if s.clientInfo == oldClientInfo { s.clientInfo = defaultClientInfo }
+        if s.clientUserAgent == oldClientUserAgent { s.clientUserAgent = defaultClientUserAgent }
         return s
     }
 

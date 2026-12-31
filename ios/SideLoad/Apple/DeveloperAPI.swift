@@ -92,14 +92,12 @@ final class DeveloperAPI {
 
         var r = URLRequest(url: URL(string: "\(Self.base)\(action)?clientId=\(Self.clientId)")!)
         r.httpMethod = "POST"
-        r.setValue("Xcode", forHTTPHeaderField: "User-Agent")
+        anisette.addClientHeaders(&r)
         r.setValue("text/x-xml-plist", forHTTPHeaderField: "Accept")
         r.setValue("en-us", forHTTPHeaderField: "Accept-Language")
-        r.setValue("com.apple.gs.xcode.auth", forHTTPHeaderField: "X-Apple-App-Info")
-        r.setValue("11.2 (11B41)", forHTTPHeaderField: "X-Xcode-Version")
         r.setValue(session.dsid, forHTTPHeaderField: "X-Apple-I-Identity-Id")
         r.setValue(session.xcodeToken, forHTTPHeaderField: "X-Apple-GS-Token")
-        for (k, v) in try await anisette.headers() { r.setValue(v, forHTTPHeaderField: k) }
+        for (k, v) in try await anisette.headers() where k != Anisette.routingInfo { r.setValue(v, forHTTPHeaderField: k) }
         r.setValue("text/x-xml-plist", forHTTPHeaderField: "Content-Type")
         r.httpBody = try Plist.xml(body)
 

@@ -104,10 +104,16 @@ public sealed class Settings
     public Dictionary<string, CertRecord> Certificates { get; set; } = new();
 
     // Anisette
+    public const string DefaultClientInfo = "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+    public const string DefaultClientUserAgent = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0";
+    // defaults of earlier versions: replaced on load, values the user chose stay
+    private const string OldClientInfo = "<Mac14,15> <Mac OS X;27.0.1;26A434> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
+    private const string OldClientUserAgent = "akd/1.0 CFNetwork/3896.100.1.1.1 Darwin/27.0.0";
+
     // Mac-ADI ("kind 2") server: Android-ADI servers fail with -29003 since 2026-11-20.
     public string AnisetteUrl { get; set; } = "https://new.ani.sidestore.io";
-    public string? ClientInfo { get; set; } = "<Mac14,15> <Mac OS X;27.0.1;26A434> <com.apple.AuthKit/1 (com.apple.akd/1.0)>";
-    public string? ClientUserAgent { get; set; } = "akd/1.0 CFNetwork/3896.100.1.1.1 Darwin/27.0.0";
+    public string? ClientInfo { get; set; } = DefaultClientInfo;
+    public string? ClientUserAgent { get; set; } = DefaultClientUserAgent;
     public AnisetteIdentity? Anisette { get; set; }
 
     // Own certificate
@@ -140,7 +146,12 @@ public sealed class Settings
         try
         {
             if (File.Exists(AppPaths.SettingsFile))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(AppPaths.SettingsFile), Json) ?? new();
+            {
+                var s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(AppPaths.SettingsFile), Json) ?? new();
+                if (s.ClientInfo == OldClientInfo) s.ClientInfo = DefaultClientInfo;
+                if (s.ClientUserAgent == OldClientUserAgent) s.ClientUserAgent = DefaultClientUserAgent;
+                return s;
+            }
         }
         catch (Exception ex)
         {
@@ -238,4 +249,4 @@ public static class Log
 }
 
 /// <summary>An error whose message is meant for the user (Czech).</summary>
-public sealed class UserException(string message, Exception? inner = null) : Exception(message, inner);
+public class UserException(string message, Exception? inner = null) : Exception(message, inner);

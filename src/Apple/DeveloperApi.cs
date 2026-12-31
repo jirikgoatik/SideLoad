@@ -117,15 +117,13 @@ public sealed class DeveloperApi
         if (parameters != null) foreach (var kv in parameters) body[kv.Key] = kv.Value;
 
         using var req = new HttpRequestMessage(HttpMethod.Post, $"{BaseUrl}{action}?clientId={ClientId}");
-        req.Headers.TryAddWithoutValidation("User-Agent", "Xcode");
+        _anisette.AddClientHeaders(req);
         req.Headers.TryAddWithoutValidation("Accept", "text/x-xml-plist");
         req.Headers.TryAddWithoutValidation("Accept-Language", "en-us");
-        req.Headers.TryAddWithoutValidation("X-Apple-App-Info", "com.apple.gs.xcode.auth");
-        req.Headers.TryAddWithoutValidation("X-Xcode-Version", "11.2 (11B41)");
         req.Headers.TryAddWithoutValidation("X-Apple-I-Identity-Id", _session.Dsid);
         req.Headers.TryAddWithoutValidation("X-Apple-GS-Token", _session.XcodeToken);
         foreach (var kv in await _anisette.GetHeadersAsync(ct))
-            req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+            if (kv.Key != Anisette.RoutingInfo) req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
         req.Content = new ByteArrayContent(Plist.ToXmlBytes(body));
         req.Content.Headers.ContentType = new MediaTypeHeaderValue("text/x-xml-plist");
 

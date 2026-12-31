@@ -178,6 +178,10 @@ public static class SelfTest
                 await auth.SignInAsync("sideload-selftest-nonexistent@example.com", "x", _ => Task.FromResult<string?>(null));
                 Fail("GSA sign-in unexpectedly succeeded");
             }
+            catch (UserException ex) when (ex.Message.StartsWith("Apple refused"))
+            {
+                Fail("GSA: " + ex.Message);
+            }
             catch (UserException ex)
             {
                 Ok("GSA init answered with an account error (request format accepted): " + ex.Message);

@@ -32,6 +32,25 @@ public sealed class GsaAuth
 
     public async Task<AppleSession> SignInAsync(string appleId, string password, TwoFactorPrompt prompt, CancellationToken ct = default)
     {
+        try { return await SignInOnceAsync(appleId, password, prompt, ct); }
+        catch (StaleIdentityException ex)
+        {
+            // Apple doesn't like this anisette identity: make a new one and try once more
+            Log.Write($"Apple refused this PC's anisette identity ({ex.Code}); making a new one.");
+            _anisette.ResetIdentity();
+            return await SignInOnceAsync(appleId, password, prompt, ct);
+        }
+    }
+
+    /// <summary>Apple refused the client or its identity, not the password.</summary>
+    private sealed class StaleIdentityException(long code)
+        : UserException($"Apple refused the sign-in request ({code}). Your password is not the problem. Try another anisette server in Settings, or update SideLoad.")
+    {
+        public long Code { get; } = code;
+    }
+
+    private async Task<AppleSession> SignInOnceAsync(string appleId, string password, TwoFactorPrompt prompt, CancellationToken ct)
+    {
         for (int attempt = 0; attempt < 3; attempt++)
         {
             var (status, spd) = await SrpAsync(appleId, password, ct);
@@ -107,7 +126,8 @@ public sealed class GsaAuth
         {
             -20101 => new UserException("Incorrect Apple ID or password."),
             -22406 => new UserException("Incorrect Apple ID or password."),
-            -20209 => new UserException("This Apple ID is locked. Unlock it at iforgot.apple.com."),
+            -20970 or -29004 or -332000 or -22405 => new StaleIdentityException(ec),
+            -20209 => new UserException("Apple says this Apple ID is locked (-20209). Unlock it at iforgot.apple.com; if it isn't locked, changing its password helps."),
             -36607 => new UserException("Apple rejected sign-in from this anisette server (-36607). Try another server in Settings."),
             -20751 => new UserException("Can't sign in (-20751): this Apple ID doesn't have two-factor authentication on, or it has to be finished on an Apple device."),
             _ => new UserException($"Apple: {em} ({ec})"),
@@ -118,15 +138,16 @@ public sealed class GsaAuth
     {
         var cpd = new Dictionary<string, object>
         {
-            ["bootstrap"] = true,
-            ["icscrec"] = true,
-            ["pbe"] = false,
-            ["prkgen"] = true,
+            ["bootstrap"] = "true",
+            ["icscrec"] = "true",
+            ["pbe"] = "false",
+            ["prkgen"] = "true",
             ["svct"] = "iCloud",
             ["loc"] = "en_US",
+            ["capp"] = "Xcode",
         };
         foreach (var kv in await _anisette.GetHeadersAsync(ct))
-            if (kv.Key != "X-MMe-Client-Info") cpd[kv.Key] = kv.Value;
+            if (kv.Key != Anisette.RoutingInfo) cpd[kv.Key] = kv.Value;
         return cpd;
     }
 
@@ -141,9 +162,8 @@ public sealed class GsaAuth
         };
 
         using var req = new HttpRequestMessage(HttpMethod.Post, GsaUrl);
-        req.Headers.TryAddWithoutValidation("Accept", "*/*");
-        req.Headers.TryAddWithoutValidation("User-Agent", _anisette.UserAgent);
-        req.Headers.TryAddWithoutValidation("X-MMe-Client-Info", _anisette.ClientInfo);
+        req.Headers.TryAddWithoutValidation("Accept", "text/x-xml-plist");
+        _anisette.AddClientHeaders(req);
         req.Content = new ByteArrayContent(Plist.ToXmlBytes(body));
         req.Content.Headers.ContentType = new MediaTypeHeaderValue("text/x-xml-plist");
 
@@ -161,11 +181,9 @@ public sealed class GsaAuth
     {
         var req = new HttpRequestMessage(method, url);
         var identity = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{dsid}:{idms}"));
-        req.Headers.TryAddWithoutValidation("User-Agent", "Xcode");
+        _anisette.AddClientHeaders(req);
         req.Headers.TryAddWithoutValidation("Accept-Language", "en-us");
         req.Headers.TryAddWithoutValidation("X-Apple-Identity-Token", identity);
-        req.Headers.TryAddWithoutValidation("X-Apple-App-Info", XcodeApp);
-        req.Headers.TryAddWithoutValidation("X-Xcode-Version", "11.2 (11B41)");
         foreach (var kv in await _anisette.GetHeadersAsync(ct))
             req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
         return req;

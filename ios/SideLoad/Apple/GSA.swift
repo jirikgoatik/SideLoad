@@ -19,7 +19,24 @@ final class GSA {
 
     init(anisette: Anisette) { self.anisette = anisette }
 
+    /// Apple refused the client or its identity, not the password.
+    private struct StaleIdentity: LocalizedError {
+        let code: Int
+        var errorDescription: String? {
+            "Apple refused the sign-in request (\(code)). Your password is not the problem. Try another anisette server in Settings, or update SideLoad."
+        }
+    }
+
     func signIn(appleId: String, password: String, prompt: TwoFactorPrompt) async throws -> AppleSession {
+        do { return try await signInOnce(appleId: appleId, password: password, prompt: prompt) } catch let e as StaleIdentity {
+            // Apple doesn't like this anisette identity: make a new one and try once more
+            Log.write("Apple refused this device's anisette identity (\(e.code)); making a new one.")
+            anisette.resetIdentity()
+            return try await signInOnce(appleId: appleId, password: password, prompt: prompt)
+        }
+    }
+
+    private func signInOnce(appleId: String, password: String, prompt: TwoFactorPrompt) async throws -> AppleSession {
         for _ in 0..<3 {
             let (status, spd) = try await srp(appleId: appleId, password: password)
             let au = status.str("au") ?? ""
@@ -69,7 +86,8 @@ final class GSA {
         guard ec != 0 else { return }
         switch ec {
         case -20101, -22406: throw UserError("Incorrect Apple ID or password.")
-        case -20209: throw UserError("This Apple ID is locked. Unlock it at iforgot.apple.com.")
+        case -20970, -29004, -332000, -22405: throw StaleIdentity(code: Int(ec))
+        case -20209: throw UserError("Apple says this Apple ID is locked (-20209). Unlock it at iforgot.apple.com; if it isn't locked, changing its password helps.")
         case -36607: throw UserError("Apple rejected sign-in from this anisette server (-36607). Try another server in Settings.")
         case -20751: throw UserError("Can't sign in (-20751): this Apple ID doesn't have two-factor authentication on.")
         default: throw UserError("Apple: \(status.str("em") ?? "") (\(ec))")
@@ -77,17 +95,17 @@ final class GSA {
     }
 
     private func request(_ parameters: PlistDict) async throws -> PlistDict {
-        var cpd: PlistDict = ["bootstrap": true, "icscrec": true, "pbe": false, "prkgen": true, "svct": "iCloud", "loc": "en_US"]
-        for (k, v) in try await anisette.headers() where k != "X-MMe-Client-Info" { cpd[k] = v }
+        var cpd: PlistDict = ["bootstrap": "true", "icscrec": "true", "pbe": "false", "prkgen": "true",
+                             "svct": "iCloud", "loc": "en_US", "capp": "Xcode"]
+        for (k, v) in try await anisette.headers() where k != Anisette.routingInfo { cpd[k] = v }
         var req: PlistDict = ["cpd": cpd]
         parameters.forEach { req[$0] = $1 }
         let body: PlistDict = ["Header": ["Version": "1.0.1"], "Request": req]
 
         var r = URLRequest(url: Self.gsaURL)
         r.httpMethod = "POST"
-        r.setValue("*/*", forHTTPHeaderField: "Accept")
-        r.setValue(anisette.userAgent, forHTTPHeaderField: "User-Agent")
-        r.setValue(anisette.clientInfo, forHTTPHeaderField: "X-MMe-Client-Info")
+        r.setValue("text/x-xml-plist", forHTTPHeaderField: "Accept")
+        anisette.addClientHeaders(&r)
         r.setValue("text/x-xml-plist", forHTTPHeaderField: "Content-Type")
         r.httpBody = try Plist.xml(body)
         let (data, resp) = try await HTTP.session.data(for: r)
@@ -102,11 +120,9 @@ final class GSA {
     private func twoFactorRequest(_ method: String, _ url: String, dsid: String, idms: String) async throws -> URLRequest {
         var r = URLRequest(url: URL(string: url)!)
         r.httpMethod = method
-        r.setValue("Xcode", forHTTPHeaderField: "User-Agent")
+        anisette.addClientHeaders(&r)
         r.setValue("en-us", forHTTPHeaderField: "Accept-Language")
         r.setValue("\(dsid):\(idms)".utf8Data.base64EncodedString(), forHTTPHeaderField: "X-Apple-Identity-Token")
-        r.setValue(Self.xcodeApp, forHTTPHeaderField: "X-Apple-App-Info")
-        r.setValue("11.2 (11B41)", forHTTPHeaderField: "X-Xcode-Version")
         for (k, v) in try await anisette.headers() { r.setValue(v, forHTTPHeaderField: k) }
         return r
     }

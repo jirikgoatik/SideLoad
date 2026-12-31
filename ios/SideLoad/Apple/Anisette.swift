@@ -20,10 +20,35 @@ final class Anisette {
     private var server: String { settings.anisetteURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
     var serverURL: String { server }
 
+    /// Since 25 Dec 2026 Apple answers -20970 ("account information was entered incorrectly") to clients that don't
+    /// name the app they sign in for. These go with every request to gsa.apple.com and the developer services,
+    /// including the ones that provision the identity (an identity made without them is refused with -332000).
+    static let xcodeHeaders = ["X-Apple-Client-App-Name": "Xcode",
+                               "X-Apple-I-Client-Bundle-Id": "com.apple.dt.Xcode",
+                               "X-Xcode-Version": "27.0 (27A5218g)",
+                               "X-Apple-App-Info": "com.apple.gs.xcode.auth",
+                               "X-Apple-I-SRL-NO": "C02000000000"]
+
+    /// Only two-factor requests carry this one; sign-in is refused (-22405) when it doesn't match the identity.
+    static let routingInfo = "X-Apple-I-MD-RINFO"
+
+    /// What an identity was made with; a different value means it has to be provisioned again.
+    private var identityTag: String { clientInfo + "|xcode-1" }
+
+    /// Headers every request to Apple starts with: who we are, and for which app.
+    func addClientHeaders(_ r: inout URLRequest) {
+        r.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        r.setValue(clientInfo, forHTTPHeaderField: "X-Mme-Client-Info")
+        for (k, v) in Self.xcodeHeaders { r.setValue(v, forHTTPHeaderField: k) }
+    }
+
+    /// Forget the identity: the next request provisions a new one (Apple then asks for a two-factor code).
+    func resetIdentity() { settings.anisette = nil }
+
     func headers() async throws -> [String: String] {
         try await ensureClientInfo()
         var id = settings.anisette
-        if id == nil || id!.serverURL != server || id!.clientInfo != clientInfo || Keychain.string("anisette.adipb") == nil {
+        if id == nil || id!.serverURL != server || id!.clientInfo != identityTag || Keychain.string("anisette.adipb") == nil {
             id = try await provision()
         }
         if let h = try await requestHeaders(id!) { return h }
@@ -72,26 +97,27 @@ final class Anisette {
         return "\(String(c[0..<8]))-\(String(c[8..<12]))-\(String(c[12..<16]))-\(String(c[16..<20]))-\(String(c[20...]))"
     }
 
-    private static func clientTime() -> String {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime]
-        return f.string(from: Date())
-    }
-
     private func provisioningHeaders(_ identifier: Data) -> [String: String] {
         ["X-Mme-Client-Info": clientInfo,
          "User-Agent": userAgent,
          "X-Apple-I-MD-LU": Self.localUserId(identifier),
          "X-Mme-Device-Id": Self.deviceId(identifier),
-         "X-Apple-I-Client-Time": Self.clientTime(),
-         "X-Apple-I-TimeZone": "UTC",
-         "X-Apple-Locale": "en_US",
-         "X-Apple-I-MD-RINFO": "17106176",
-         "X-Apple-I-SRL-NO": "0",
-         "Accept": "*/*"]
+         "Accept": "text/x-xml-plist"].merging(Self.xcodeHeaders) { a, _ in a }
     }
 
+    /// The public servers now and then fail to finish an identity; a second or third try works.
     private func provision() async throws -> AnisetteIdentity {
+        for _ in 0..<2 {
+            do { return try await provisionOnce() } catch {
+                if Task.isCancelled { throw error }
+                Log.write("Anisette: \(error.localizedDescription) Trying again…")
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
+        return try await provisionOnce()
+    }
+
+    private func provisionOnce() async throws -> AnisetteIdentity {
         Log.write("Anisette: provisioning a new identity via \(server)…")
         let identifier = Data.random(16)
 
@@ -130,22 +156,22 @@ final class Anisette {
                 guard let spim = resp.dict("Response")?.str("spim") else { throw UserError("Apple returned no spim.") }
                 try await send(ws, ["spim": spim])
             case "GiveEndProvisioningData":
-                guard let cpim = msg["cpim"] as? String else { throw UserError("Anisette server neposlal cpim.") }
+                guard let cpim = msg["cpim"] as? String else { throw UserError("Anisette server sent no cpim.") }
                 let resp = try await postApplePlist(endURL, ["Header": PlistDict(), "Request": ["cpim": cpim]], identifier)
                 guard let r = resp.dict("Response"), let ptm = r.str("ptm"), let tk = r.str("tk") else {
                     throw UserError("Apple returned no ptm/tk.")
                 }
                 try await send(ws, ["ptm": ptm, "tk": tk])
             case "ProvisioningSuccess":
-                guard let pb = msg["adi_pb"] as? String else { throw UserError("Anisette server neposlal adi_pb.") }
+                guard let pb = msg["adi_pb"] as? String else { throw UserError("Anisette server sent no adi_pb.") }
                 adiPb = pb
             default:
-                throw UserError("Anisette provisioning failed: \(msg["result"] ?? text)")
+                throw UserError("Anisette server \(server) couldn't create an identity (\(msg["result"] ?? text)). Try another server in Settings.")
             }
         }
 
         Keychain.setString(adiPb, for: "anisette.adipb")
-        let id = AnisetteIdentity(identifier: identifier.base64EncodedString(), serverURL: server, clientInfo: clientInfo)
+        let id = AnisetteIdentity(identifier: identifier.base64EncodedString(), serverURL: server, clientInfo: identityTag)
         settings.anisette = id
         onIdentity(id)
         Log.write("Anisette: identity provisioned.")
@@ -186,14 +212,8 @@ final class Anisette {
         }
         return ["X-Apple-I-MD": md,
                 "X-Apple-I-MD-M": mdm,
-                "X-Apple-I-MD-RINFO": "17106176",
-                "X-Apple-I-MD-LU": Self.localUserId(identifier),
                 "X-Mme-Device-Id": Self.deviceId(identifier),
-                "X-Apple-I-SRL-NO": "0",
-                "X-Apple-I-Client-Time": Self.clientTime(),
-                "X-Apple-I-TimeZone": "UTC",
-                "X-Apple-Locale": "en_US",
-                "X-MMe-Client-Info": clientInfo]
+                Self.routingInfo: (json[Self.routingInfo] as? String) ?? "17106176"]
     }
 }
 

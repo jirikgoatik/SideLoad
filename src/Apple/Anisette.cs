@@ -40,13 +40,37 @@ public sealed class Anisette
 
     private string ServerUrl => _settings.AnisetteUrl.TrimEnd('/');
 
+    /// <summary>
+    /// Since 25 Dec 2026 Apple answers -20970 ("account information was entered incorrectly") to clients that don't
+    /// name the app they sign in for. These go with every request to gsa.apple.com and the developer services,
+    /// including the ones that provision the identity (an identity made without them is refused with -332000).
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> XcodeHeaders = new Dictionary<string, string>
+    {
+        ["X-Apple-Client-App-Name"] = "Xcode",
+        ["X-Apple-I-Client-Bundle-Id"] = "com.apple.dt.Xcode",
+        ["X-Xcode-Version"] = "27.0 (27A5218g)",
+        ["X-Apple-App-Info"] = "com.apple.gs.xcode.auth",
+        ["X-Apple-I-SRL-NO"] = "C02000000000",
+    };
+
+    /// <summary>What an identity was made with; a different value means it has to be provisioned again.</summary>
+    private string IdentityTag => ClientInfo + "|xcode-1";
+
+    /// <summary>Forget the identity: the next request provisions a new one (Apple then asks for a two-factor code).</summary>
+    public void ResetIdentity()
+    {
+        _identity = null;
+        if (_persist) { _settings.Anisette = null; _settings.Save(); }
+    }
+
     /// <summary>Returns a fresh set of anisette headers, provisioning a new identity first if needed.</summary>
     public async Task<Dictionary<string, string>> GetHeadersAsync(CancellationToken ct = default)
     {
         await EnsureClientInfoAsync(ct);
 
         var id = _identity;
-        if (id == null || id.AdiPbEnc == null || id.ServerUrl != ServerUrl || id.ClientInfo != ClientInfo)
+        if (id == null || id.AdiPbEnc == null || id.ServerUrl != ServerUrl || id.ClientInfo != IdentityTag)
         {
             id = await ProvisionAsync(ct);
         }
@@ -89,7 +113,16 @@ public sealed class Anisette
         return $"{h[..8]}-{h[8..12]}-{h[12..16]}-{h[16..20]}-{h[20..]}";
     }
 
-    private static string ClientTime() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+    /// <summary>Only two-factor requests carry this one; sign-in is refused (-22405) when it doesn't match the identity.</summary>
+    public const string RoutingInfo = "X-Apple-I-MD-RINFO";
+
+    /// <summary>Headers every request to Apple starts with: who we are, and for which app.</summary>
+    public void AddClientHeaders(HttpRequestMessage req)
+    {
+        req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+        req.Headers.TryAddWithoutValidation("X-Mme-Client-Info", ClientInfo);
+        foreach (var kv in XcodeHeaders) req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+    }
 
     private void AddAppleProvisioningHeaders(HttpRequestMessage req, byte[] identifier)
     {
@@ -97,15 +130,25 @@ public sealed class Anisette
         req.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
         req.Headers.TryAddWithoutValidation("X-Apple-I-MD-LU", LocalUserId(identifier));
         req.Headers.TryAddWithoutValidation("X-Mme-Device-Id", DeviceId(identifier));
-        req.Headers.TryAddWithoutValidation("X-Apple-I-Client-Time", ClientTime());
-        req.Headers.TryAddWithoutValidation("X-Apple-I-TimeZone", "UTC");
-        req.Headers.TryAddWithoutValidation("X-Apple-Locale", "en_US");
-        req.Headers.TryAddWithoutValidation("X-Apple-I-MD-RINFO", "17106176");
-        req.Headers.TryAddWithoutValidation("X-Apple-I-SRL-NO", "0");
-        req.Headers.TryAddWithoutValidation("Accept", "*/*");
+        foreach (var kv in XcodeHeaders) req.Headers.TryAddWithoutValidation(kv.Key, kv.Value);
+        req.Headers.TryAddWithoutValidation("Accept", "text/x-xml-plist");
     }
 
+    /// <summary>The public servers now and then fail to finish an identity; a second or third try works.</summary>
     private async Task<AnisetteIdentity> ProvisionAsync(CancellationToken ct)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return await ProvisionOnceAsync(ct); }
+            catch (Exception ex) when (attempt < 3 && !ct.IsCancellationRequested)
+            {
+                Log.Write($"Anisette: {ex.Message} Trying again…");
+                await Task.Delay(1500, ct);
+            }
+        }
+    }
+
+    private async Task<AnisetteIdentity> ProvisionOnceAsync(CancellationToken ct)
     {
         Log.Write($"Anisette: provisioning a new identity via {ServerUrl} …");
         var identifier = RandomNumberGenerator.GetBytes(16);
@@ -168,7 +211,7 @@ public sealed class Anisette
                     break;
 
                 default:
-                    throw new UserException($"Anisette provisioning failed: {result ?? msg.ToJsonString()}");
+                    throw new UserException($"Anisette server {ServerUrl} couldn't create an identity ({result ?? "?"}{(msg["message"]?.ToString() is { Length: > 0 } m ? ": " + m : "")}). Try another server in Settings.");
             }
         }
 
@@ -179,7 +222,7 @@ public sealed class Anisette
             Identifier = Convert.ToBase64String(identifier),
             AdiPbEnc = Secret.Protect(adiPb),
             ServerUrl = ServerUrl,
-            ClientInfo = ClientInfo,
+            ClientInfo = IdentityTag,
         };
         _identity = id;
         if (_persist)
@@ -232,14 +275,8 @@ public sealed class Anisette
         {
             ["X-Apple-I-MD"] = md,
             ["X-Apple-I-MD-M"] = mdm,
-            ["X-Apple-I-MD-RINFO"] = "17106176",
-            ["X-Apple-I-MD-LU"] = LocalUserId(identifier),
             ["X-Mme-Device-Id"] = DeviceId(identifier),
-            ["X-Apple-I-SRL-NO"] = "0",
-            ["X-Apple-I-Client-Time"] = ClientTime(),
-            ["X-Apple-I-TimeZone"] = "UTC",
-            ["X-Apple-Locale"] = "en_US",
-            ["X-MMe-Client-Info"] = ClientInfo,
+            [RoutingInfo] = node?["X-Apple-I-MD-RINFO"]?.ToString() is { Length: > 0 } r ? r : "17106176",
         };
     }
 
