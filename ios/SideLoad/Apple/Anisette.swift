@@ -202,18 +202,24 @@ final class Anisette {
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["identifier": id.identifier, "adi_pb": adiPb])
-        let (data, _) = try await HTTP.session.data(for: req)
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw UserError("Anisette server returned an invalid response.")
+        var why = ""
+        for attempt in 1...6 {
+            let (data, resp) = try await HTTP.session.data(for: req)
+            let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+            if let md = json["X-Apple-I-MD"] as? String, let mdm = json["X-Apple-I-MD-M"] as? String {
+                return ["X-Apple-I-MD": md,
+                        "X-Apple-I-MD-M": mdm,
+                        "X-Mme-Device-Id": Self.deviceId(identifier),
+                        Self.routingInfo: (json[Self.routingInfo] as? String) ?? "17106176"]
+            }
+            let result = json["result"] as? String ?? "HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)"
+            why = "\(result) \(json["message"] as? String ?? "")".trimmingCharacters(in: .whitespaces)
+            Log.write("Anisette get_headers: \(why)")
+            if result == "GetHeadersError" { return nil }
+            // an overloaded server says nothing about the identity: keep it (a new one would need a new two-factor code)
+            if attempt < 6 { try await Task.sleep(nanoseconds: UInt64(attempt) * 1_000_000_000) }
         }
-        guard let md = json["X-Apple-I-MD"] as? String, let mdm = json["X-Apple-I-MD-M"] as? String else {
-            Log.write("Anisette get_headers: \(json["result"] ?? "") \(json["message"] ?? "")")
-            return nil
-        }
-        return ["X-Apple-I-MD": md,
-                "X-Apple-I-MD-M": mdm,
-                "X-Mme-Device-Id": Self.deviceId(identifier),
-                Self.routingInfo: (json[Self.routingInfo] as? String) ?? "17106176"]
+        throw UserError("Anisette server \(server) is overloaded (\(why)). Try again in a minute or pick another server in Settings.")
     }
 }
 

@@ -255,19 +255,27 @@ public sealed class Anisette
         catch { return null; }
 
         var payload = new JsonObject { ["identifier"] = id.Identifier, ["adi_pb"] = adiPb };
-        using var content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
-        using var resp = await Http.Client.PostAsync($"{ServerUrl}/v3/get_headers", content, ct);
-        var json = await resp.Content.ReadAsStringAsync(ct);
         JsonNode? node;
-        try { node = JsonNode.Parse(json); }
-        catch { throw new UserException($"Anisette server returned an invalid response ({(int)resp.StatusCode})."); }
-
-        var md = node?["X-Apple-I-MD"]?.GetValue<string>();
-        var mdm = node?["X-Apple-I-MD-M"]?.GetValue<string>();
-        if (md == null || mdm == null)
+        string? md, mdm;
+        for (int attempt = 1; ; attempt++)
         {
-            Log.Write($"Anisette get_headers: {node?["result"]?.ToString()} {node?["message"]?.ToString()}");
-            return null;
+            using var content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
+            using var resp = await Http.Client.PostAsync($"{ServerUrl}/v3/get_headers", content, ct);
+            var json = await resp.Content.ReadAsStringAsync(ct);
+            try { node = JsonNode.Parse(json); } catch { node = null; }
+
+            md = node?["X-Apple-I-MD"]?.GetValue<string>();
+            mdm = node?["X-Apple-I-MD-M"]?.GetValue<string>();
+            if (md != null && mdm != null) break;
+
+            var result = node?["result"]?.ToString();
+            var why = $"{result} {node?["message"]}".Trim();
+            if (why.Length == 0) why = $"HTTP {(int)resp.StatusCode}";
+            Log.Write($"Anisette get_headers: {why}");
+            if (result == "GetHeadersError") return null;
+            // an overloaded server says nothing about the identity: keep it (a new one would need a new two-factor code)
+            if (attempt == 6) throw new UserException($"Anisette server {ServerUrl} is overloaded ({why}). Try again in a minute or pick another server in Settings.");
+            await Task.Delay(attempt * 1000, ct);
         }
 
         var identifier = Identifier(id);
